@@ -17,9 +17,12 @@ Put only instructions that apply to every project here. This repo is public: no 
 7. Ask the user one question at a time. Follow each question with a numbered list of answers to pick from, ending with "Chat about it". A yes/no question offers `1. Yes`, `2. No`, `3. Chat about it`. A choice offers each option, then "Chat about it": `1. Option A`, `2. Option B`, `3. Chat about it`.
 8. Write for a non-native English reader. Use common words over rare ones. Use a single verb over an idiomatic phrasal verb: "find" over "figure out", "start" over "kick off", "check" over "look into". Spell out an abbreviation the first time you use it.
 
-# Git
-- Don't commit or push until I ask.
-- Keep commit messages concise, simple and plain.
-- Don't add any coding-agent signature (no `Co-Authored-By` trailer, no "Generated with" line).
-
-
+# Git and pull requests
+1. Never edit a repository's main clone, such as `~/repos/tool-settings`. Make code changes in a git worktree on its own branch.
+2. Name new branches `zw<mmddyy>-<slug>`, with today's date.
+3. Before creating a new branch from `main` or `master`, fetch that branch from `origin` and start from the fetched tip (`origin/main` or `origin/master`).
+4. Open pull requests as drafts. Do not request reviewers.
+5. Do not add AI attribution footers or co-author lines to commits or pull requests.
+6. Do not fetch, pull, merge, or rebase a branch only because upstream `main` or `master` advanced. Update branch history only when asked, or when a concrete merge conflict or a required check makes it necessary.
+7. Don't commit or push until I ask.
+8. Keep commit messages concise, simple and plain.
