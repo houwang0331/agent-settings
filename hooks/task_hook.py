@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Start, stop and session end hook for Claude Code and Codex.
+
+  task_hook.py start rules --tool <tool>   load the project rules, RULES.md and the knowledge indexes
+  task_hook.py start task --tool <tool>    load TASK.md and report sessions that task-update missed
+  task_hook.py record --tool <tool>        record the time of the session in sessions.json
+
+Two start hooks are used because Claude Code cuts off hook text above about 10,000 characters per hook.
+A hook must never break the session: errors go to hook-errors.log and to the agent, and the exit code is 0.
+"""
+import argparse
+import json
+import os
+import sys
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import tasklib as T  # noqa: E402
+
+LIMIT = 9500
+
+
+def full_or_pointer(title: str, path: Path, room: int) -> str:
+    text = T.read(path).strip()
+    if not text:
+        return ""
+    if len(text) > room:
+        return f"## {title}\nThis file is too long to load here. Read it completely now, before other work: {path}\n"
+    return f"## {title} ({path})\n{text}\n"
+
+
+def rules_text(project: Path, task: Path | None) -> str:
+    parts = ["Task context loaded: rules.\n"]
+    sources = [("Task rules from the user. Always follow them", task / "RULES.md")] if task else []
+    sources += [("Rules for project folders", T.REPO / "project-rules.md"),
+                ("Project knowledge index", project / "knowledge" / "index.md"),
+                ("Shared knowledge index", T.KNOWLEDGE / "index.md")]
+    for title, path in sources:
+        used = sum(len(p) + 1 for p in parts)
+        parts.append(full_or_pointer(title, path, LIMIT - used - 1200))
+    return "\n".join(p for p in parts if p)
+
+
+def task_text(project: Path, task: Path | None, sid: str) -> str:
+    if not task:
+        names = sorted(p.parent.name for p in project.glob("tasks/*/TASK.md"))
+        return (f"Project {project.name}, no task open. Tasks: {', '.join(names) or 'none'}. "
+                f"The user opens one with: p task {project.name} <task>")[:LIMIT]
+    text = T.read(task / "TASK.md")
+    notes = []
+    if T.goal_of(text) in ("", T.GOAL_UNSET):
+        notes.append("The goal of this task is not set. Ask the user for it, then save it with: "
+                     f"python3 {T.REPO}/bin/task.py goal \"<goal>\"")
+    missed = T.missed_sessions(task, sid)
+    if missed:
+        notes.append(f"TASK.md may be out of date: {len(missed)} earlier session(s) have user requests that "
+                     f"task-update has not processed ({', '.join(s[:8] for s in missed[:5])}). Tell the user this in "
+                     "your first reply, and suggest that they call the task-update skill. Do not run it yourself.")
+    trees = [x.strip() for x in T.read(task / "worktrees.txt").splitlines() if x.strip()]
+    if trees:
+        notes.append("Code worktrees of this task: " + ", ".join(trees) +
+                     ". Before you work in one, read its AGENTS.md or CLAUDE.md if it has one.")
+    head = f"Task context loaded: {project.name}/{task.name}.\n" + "".join(f"\nNOTE: {n}\n" for n in notes)
+    return f"{head}\n{T.compact_task(text, LIMIT - len(head) - 1, task / 'TASK.md')}"
+
+
+def find(payload: dict) -> tuple[Path | None, Path | None]:
+    # Claude's cwd can change during a session, so the folder where it started comes first.
+    for path in (os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd")):
+        project, task = T.locate(path) if path else (None, None)
+        if project:
+            return project, task
+    return None, None
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("action", choices=["start", "record"])
+    ap.add_argument("part", nargs="?", choices=["rules", "task"], default="task")
+    ap.add_argument("--tool", choices=["claude", "codex"], required=True)
+    a = ap.parse_args()
+    context = ""
+    try:
+        payload = json.load(sys.stdin)
+        project, task = find(payload)
+        sid = payload.get("session_id", "")
+        if task and sid and a.part == "task":
+            T.touch_session(task, sid, a.tool)
+        if project and a.action == "start":
+            context = rules_text(project, task) if a.part == "rules" else task_text(project, task, sid)
+    except (Exception, SystemExit) as e:
+        context = (f"The start hook failed ({e}). Tell the user, then read RULES.md and TASK.md in the current folder.")
+        try:
+            T.DATA.mkdir(parents=True, exist_ok=True)
+            with open(T.DATA / "hook-errors.log", "a", encoding="utf-8") as f:
+                f.write(f"{T.now()} {a.action} {a.part}\n{traceback.format_exc()}\n")
+        except OSError:
+            pass
+    if a.action == "start" and context:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,15 +1,15 @@
 ---
 name: search-sessions
-description: Search past Claude Code and Codex sessions in the local session archive (~/data/agent-audit). Use when the user asks what was done, said, run or decided in an earlier agent session, e.g. "which command did we use to…", "when did I last work on…", "find the session where…".
+description: Search past Claude Code and Codex sessions in the local session history (~/data/agentic-code/session-history). Use when the user asks what was done, said, run or decided in an earlier agent session, e.g. "which command did we use to…", "when did I last work on…", "find the session where…".
 ---
 
 # Search past agent sessions
 
-The archive is written by `session-archive/archive_sessions.py` in the agent-settings repo
-(design: `session-archive/DESIGN.md`). It holds every Claude Code and Codex session.
+The session history is written by `session-history/save_sessions.py` in the agent-settings repo
+(design: `session-history/DESIGN.md`). It holds every Claude Code and Codex session.
 
 ```text
-~/data/agent-audit/
+~/data/agentic-code/session-history/
   raw/<tool>/<date>/<session-id>/                exact copy, with secrets removed
   normalized/<date>/<tool>-<session-id>.jsonl    one format for both tools  ← search this
 ```
@@ -28,8 +28,8 @@ Each normalized line is one event:
 
 ## Steps
 
-1. Refresh the archive first, so the current and recent sessions are included:
-   `python3 ~/repos/agent-settings/session-archive/archive_sessions.py all`
+1. Refresh the session history first, so the current and recent sessions are included:
+   `python3 ~/repos/agent-settings/session-history/save_sessions.py all`
 2. Narrow by date folder and `cwd` before reading content; files can be large.
 3. Search with `grep` to find files, then `jq` to read the matching events.
 4. Report the session (tool, date, `cwd`, session id) with each finding. Quote commands exactly.
@@ -38,7 +38,7 @@ Each normalized line is one event:
 ## Recipes
 
 ```bash
-A=~/data/agent-audit/normalized
+A=~/data/agentic-code/session-history/normalized
 
 # sessions that mention a word, newest first
 grep -l -i 'neovim' $A/*/*.jsonl | sort -r

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import archive_sessions as A  # noqa: E402
+import save_sessions as A  # noqa: E402
 
 SID = "11111111-2222-3333-4444-555555555555"
 CSID = "01a1b949-698a-7ae2-b360-898e90cabe63"
@@ -87,11 +87,11 @@ def codex_fixture(base: Path) -> Path:
     return f
 
 
-class ArchiveTest(unittest.TestCase):
+class SaveSessionsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp.name)
-        self.root = self.base / "audit"
+        self.root = self.base / "history"
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -100,7 +100,7 @@ class ArchiveTest(unittest.TestCase):
         return [json.loads(l) for l in Path(res["normalized"]).read_text().splitlines()]
 
     def test_claude(self):
-        res = A.archive_session(claude_fixture(self.base), self.root)
+        res = A.save_session(claude_fixture(self.base), self.root)
         self.assertEqual(res["tool"], "claude")
         self.assertIn(f"/raw/claude/", res["raw"])
         self.assertTrue(res["normalized"].endswith(f"/claude-{SID}.jsonl"))
@@ -135,7 +135,7 @@ class ArchiveTest(unittest.TestCase):
         self.assertNotIn("ghp_", (raw / SID / "tool-results" / "big.txt").read_text())
 
     def test_codex(self):
-        res = A.archive_session(codex_fixture(self.base), self.root)
+        res = A.save_session(codex_fixture(self.base), self.root)
         self.assertEqual((res["tool"], res["session_id"]), ("codex", CSID))
         ev = self.events(res)
         kinds = [e["kind"] for e in ev]
@@ -172,7 +172,7 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(A.main(["--root", str(self.root), "hook"]), 0)
         finally:
             sys.stdin = sys.__stdin__
-        self.assertIn("ERROR", (self.root / "archive.log").read_text())
+        self.assertIn("ERROR", (self.root / "save.log").read_text())
         args = (self.root, self.base / ".claude" / "projects", self.base / ".codex" / "sessions")
         self.assertEqual(len(A.sweep(*args, force=False)), 2)
         self.assertEqual(len(A.sweep(*args, force=False)), 0, "unchanged sessions are skipped")

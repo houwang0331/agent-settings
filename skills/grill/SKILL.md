@@ -25,7 +25,7 @@ Finding *facts* is your job, never the user's. When a frontier question needs a 
 
 ## Grill file
 
-Record the session in a Markdown file named `grill-<yyyymmdd-hhmm>.md`, stamped with the local time the session starts (`date +%Y%m%d-%H%M`). Put it in the task's `outputs/` folder, or in an ad hoc session's details folder `tasks/adhoc/logs/<file-stem>/`, where `<file-stem>` is the session log's name without `.md`; outside a task, put it in the current directory. Start it with a `# Grill: <topic>` heading. Number questions across the whole session, so Q numbers never repeat. Write each round like so:
+Record the session in a Markdown file named `grill-<yyyymmdd-hhmm>.md`, stamped with the local time the session starts (`date +%Y%m%d-%H%M`). Put it in the task's `outputs/` folder; outside a task, put it in the current directory. Start it with a `# Grill: <topic>` heading. Number questions across the whole session, so Q numbers never repeat. Write each round like so:
 
 ```xml
 ## Round <n>

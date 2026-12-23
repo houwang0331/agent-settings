@@ -24,5 +24,5 @@ Put only instructions that apply to every project here. This repo is public: no 
 4. Open pull requests as drafts. Do not request reviewers.
 5. Do not add AI attribution footers or co-author lines to commits or pull requests.
 6. Do not fetch, pull, merge, or rebase a branch only because upstream `main` or `master` advanced. Update branch history only when asked, or when a concrete merge conflict or a required check makes it necessary.
-7. Don't commit or push until I ask.
+7. Don't commit or push until I ask. Exception: a skill may commit its own changes in a project repository under `~/projects`.
 8. Keep commit messages concise, simple and plain.

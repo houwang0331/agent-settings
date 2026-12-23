@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Archive Claude Code and Codex sessions: a redacted raw copy plus one normalized format.
+"""Save the history of Claude Code and Codex sessions: a redacted raw copy plus one normalized format.
 
 Layout (see DESIGN.md):
   <root>/raw/<tool>/<date>/<session-id>/                exact copy, with secrets removed
   <root>/normalized/<date>/<tool>-<session-id>.jsonl    one format for both tools
 
 Usage:
-  archive_sessions.py hook            # read a hook payload on stdin, archive its transcript_path
-  archive_sessions.py file PATH...    # archive specific native log files
-  archive_sessions.py all [--force]   # sweep ~/.claude/projects and ~/.codex/sessions
+  save_sessions.py hook            # read a hook payload on stdin, save its transcript_path
+  save_sessions.py file PATH...    # save specific native log files
+  save_sessions.py all [--force]   # sweep ~/.claude/projects and ~/.codex/sessions
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 FORMAT_VERSION = 1
 HOME = Path.home()
-DEFAULT_ROOT = Path(os.environ.get("AGENT_AUDIT_ROOT", HOME / "data" / "agent-audit"))
+DEFAULT_ROOT = Path(os.environ.get("SESSION_HISTORY_ROOT", HOME / "data" / "agentic-code" / "session-history"))
 CLAUDE_DIR = HOME / ".claude" / "projects"
 CODEX_DIR = HOME / ".codex" / "sessions"
 
@@ -142,7 +142,8 @@ CLAUDE_META_TYPES = {
     "system", "attachment", "mode", "permission-mode", "session-owner", "atis-latch", "ai-title",
     "last-prompt", "file-history-snapshot", "file-history-delta", "tools-used", "agent-name",
     "api-request", "api-request-blob", "api-request-shape", "summary", "custom-title",
-    "queue-operation", "tag", "pr-link",
+    "queue-operation", "tag", "pr-link", "data-flow-records", "call-started", "api-request-route",
+    "cost-state", "artifact-autoreact-ledger", "artifact-comment-monitor",
 }
 
 
@@ -328,7 +329,7 @@ def normalize_codex(em: Emitter, text: str, seen: set) -> None:
             em.unknown(r, str(t))
 
 
-# --------------------------------------------------------------------------- archiving
+# --------------------------------------------------------------------------- saving
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -363,7 +364,7 @@ def detect_tool(path: Path) -> str:
     return "claude"
 
 
-def archive_session(path: Path, root: Path, tool: str | None = None) -> dict:
+def save_session(path: Path, root: Path, tool: str | None = None) -> dict:
     path = Path(path).expanduser()
     tool = tool or detect_tool(path)
     text = path.read_text("utf-8", errors="replace")
@@ -415,7 +416,7 @@ def archive_session(path: Path, root: Path, tool: str | None = None) -> dict:
 
 def _log(root: Path, line: str) -> None:
     root.mkdir(parents=True, exist_ok=True)
-    with open(root / "archive.log", "a", encoding="utf-8") as f:
+    with open(root / "save.log", "a", encoding="utf-8") as f:
         f.write(f"{datetime.now().isoformat(timespec='seconds')} {line}\n")
 
 
@@ -444,7 +445,7 @@ def sweep(root: Path, claude_dir: Path, codex_dir: Path, force: bool) -> list[di
         mtime = _source_mtime(p, tool)
         if not force and state.get(str(p)) == mtime:
             continue
-        res = archive_session(p, root, tool)
+        res = save_session(p, root, tool)
         state[str(p)] = mtime
         results.append(res)
     _atomic_write_bytes(stamp, json.dumps(state, indent=0).encode())
@@ -453,15 +454,15 @@ def sweep(root: Path, claude_dir: Path, codex_dir: Path, force: bool) -> list[di
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="archive root (default %(default)s)")
+    ap.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="history root (default %(default)s)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    h = sub.add_parser("hook", help="archive the transcript_path from a hook payload on stdin")
+    h = sub.add_parser("hook", help="save the transcript_path from a hook payload on stdin")
     h.add_argument("--tool", choices=["claude", "codex"])
-    f = sub.add_parser("file", help="archive specific native log files")
+    f = sub.add_parser("file", help="save specific native log files")
     f.add_argument("paths", nargs="+", type=Path)
     f.add_argument("--tool", choices=["claude", "codex"])
-    a = sub.add_parser("all", help="archive every session under the native log directories")
-    a.add_argument("--force", action="store_true", help="re-archive unchanged sessions too")
+    a = sub.add_parser("all", help="save every session under the native log directories")
+    a.add_argument("--force", action="store_true", help="save unchanged sessions too")
     a.add_argument("--claude-dir", type=Path, default=CLAUDE_DIR)
     a.add_argument("--codex-dir", type=Path, default=CODEX_DIR)
     args = ap.parse_args(argv)
@@ -473,19 +474,19 @@ def main(argv=None) -> int:
             payload = json.load(sys.stdin)
             tp = payload.get("transcript_path")
             if tp and Path(tp).expanduser().is_file():
-                _log(root, _summary(archive_session(Path(tp), root, args.tool)))
+                _log(root, _summary(save_session(Path(tp), root, args.tool)))
         except Exception:
             _log(root, "ERROR " + traceback.format_exc().replace("\n", " | "))
         return 0
 
-    results = ([archive_session(p, root, args.tool) for p in args.paths] if args.cmd == "file"
+    results = ([save_session(p, root, args.tool) for p in args.paths] if args.cmd == "file"
                else sweep(root, args.claude_dir.expanduser(), args.codex_dir.expanduser(), args.force))
     for res in results:
         line = _summary(res)
         print(line)
         _log(root, line)
     total_unknown = sum(r["unknown"] for r in results)
-    print(f"{len(results)} session(s) archived to {root}; {total_unknown} unknown event(s)")
+    print(f"{len(results)} session(s) saved to {root}; {total_unknown} unknown event(s)")
     return 0
 
 

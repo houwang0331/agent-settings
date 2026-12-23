@@ -1,11 +1,42 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" start rules --tool codex || true",
+            "additionalContextLimit": 8000
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" start task --tool codex || true",
+            "additionalContextLimit": 8000
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/guard_hook.py\" || true"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/repos/agent-settings/session-archive/archive_sessions.py\" hook --tool codex"
+            "command": "python3 \"$HOME/repos/agent-settings/session-history/save_sessions.py\" hook --tool codex || true"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" record --tool codex || true"
           }
         ]
       }
@@ -15,7 +46,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/repos/agent-settings/session-archive/archive_sessions.py\" hook --tool codex"
+            "command": "python3 \"$HOME/repos/agent-settings/session-history/save_sessions.py\" hook --tool codex || true",
+            "timeout": 3
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" record --tool codex || true",
+            "timeout": 3
           }
         ]
       }

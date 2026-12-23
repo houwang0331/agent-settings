@@ -5,12 +5,41 @@
   },
   "model": "claude-opus-5-6",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" start rules --tool claude || true"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" start task --tool claude || true"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|MultiEdit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/guard_hook.py\" || true"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/repos/agent-settings/session-archive/archive_sessions.py\" hook --tool claude"
+            "command": "python3 \"$HOME/repos/agent-settings/session-history/save_sessions.py\" hook --tool claude || true"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" record --tool claude || true"
           }
         ]
       }
@@ -20,7 +49,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/repos/agent-settings/session-archive/archive_sessions.py\" hook --tool claude"
+            "command": "python3 \"$HOME/repos/agent-settings/session-history/save_sessions.py\" hook --tool claude || true"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" record --tool claude || true"
           }
         ]
       }

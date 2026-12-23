@@ -1,4 +1,4 @@
-# Session log archive design
+# Session history design
 
 A script saves a permanent copy of every Claude Code and Codex session, in one shared format, in place of the audit hooks.
 Claude deletes its own logs after about 30 days. Codex keeps its logs until you delete them. The native formats are described in [Details](#details).
@@ -6,7 +6,7 @@ Claude deletes its own logs after about 30 days. Codex keeps its logs until you 
 ## Layout
 
 ```text
-~/data/agent-audit/
+~/data/agentic-code/session-history/
   raw/<tool>/<date>/<session-id>/                exact copy, with secrets removed
   normalized/<date>/<tool>-<session-id>.jsonl    one format for both tools
 ```
