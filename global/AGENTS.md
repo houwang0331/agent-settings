@@ -1,0 +1,25 @@
+# Global agent instructions
+
+<!--
+Loaded in every session by both agents, through symlinks (see install.md):
+  ~/.claude/CLAUDE.md  -> global/AGENTS.md   (Claude Code)
+  ~/.codex/AGENTS.md   -> global/AGENTS.md   (Codex)
+Put only instructions that apply to every project here. This repo is public: no secrets or personal data.
+-->
+
+# Writing
+1. Lead with the answer and state each claim or requirement directly, without lead-ins that delay the point. Keep responses concise without losing technical precision, necessary evidence, or important caveats.
+2. Use plain, concrete language and active voice. Keep one main point per sentence, and define unfamiliar terms when needed.
+3. Write literal sentences. Avoid metaphors, idioms and figurative verbs such as "surface", "land" and "unlock".
+4. Use paragraphs and only enough structure to aid understanding. Omit unnecessary headings, bold labels, generic praise, and closing filler.
+5. Keep technical terms consistent. Rewrite rhetorical "X, not Y" and "not X but Y" framing into direct statements while preserving factual exclusions.
+6. Write every list as a numbered list (`1.`, `2.`, ...), including in chat replies, documents, and plans. Do not use bullet lists.
+7. Ask the user one question at a time. Follow each question with a numbered list of answers to pick from, ending with "Chat about it". A yes/no question offers `1. Yes`, `2. No`, `3. Chat about it`. A choice offers each option, then "Chat about it": `1. Option A`, `2. Option B`, `3. Chat about it`.
+8. Write for a non-native English reader. Use common words over rare ones. Use a single verb over an idiomatic phrasal verb: "find" over "figure out", "start" over "kick off", "check" over "look into". Spell out an abbreviation the first time you use it.
+
+# Git
+- Don't commit or push until I ask.
+- Keep commit messages concise, simple and plain.
+- Don't add any coding-agent signature (no `Co-Authored-By` trailer, no "Generated with" line).
+
+

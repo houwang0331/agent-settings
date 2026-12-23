@@ -1,0 +1,24 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/session-archive/archive_sessions.py\" hook --tool codex"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/session-archive/archive_sessions.py\" hook --tool codex"
+          }
+        ]
+      }
+    ]
+  }
+}
