@@ -37,6 +37,11 @@
           {
             "type": "command",
             "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" record --tool codex || true"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/page_hook.py\" --tool codex || true",
+            "timeout": 20
           }
         ]
       }

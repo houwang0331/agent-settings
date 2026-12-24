@@ -1,0 +1,85 @@
+import json
+import unittest
+
+from test_cards import CardBase
+from test_tasks import SID
+
+LONG = "# Result\n\n" + "\n".join(f"line {i}" for i in range(50))
+
+
+class TestPages(CardBase):
+    def pages(self):
+        return json.loads(self.http("/api/pages")[1])["pages"]
+
+    def stop(self, reply, log=None, tool="claude"):
+        """Run the Stop hook. Returns the line that the user sees."""
+        f = self.home / "log.jsonl"
+        f.write_text("".join(json.dumps({"timestamp": "2026-12-01T10:00:00Z", "cwd": str(self.home), **r}) + "\n" for r in log or []))
+        out = self.run_script("hooks/page_hook.py", "--tool", tool, stdin=json.dumps(
+            {"session_id": SID, "cwd": str(self.home), "transcript_path": str(f), "last_assistant_message": reply}))
+        self.assertFalse((self.home / "data/agentic-code/hook-errors.log").exists())
+        return json.loads(out)["systemMessage"] if out else ""
+
+    def wrote(self, path, result="File created successfully at: x"):
+        return [{"type": "user", "uuid": "1", "message": {"content": "Write <b>a report</b>"}},
+                {"type": "assistant", "uuid": "2", "message": {"content": [
+                    {"type": "tool_use", "id": "t", "name": "Write", "input": {"file_path": str(path), "content": "x"}}]}},
+                {"type": "user", "uuid": "3", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": result}]}}]
+
+    def test_long_reply(self):
+        self.assertEqual(self.stop("Short answer.\n1. Yes\n2. No"), "")
+        self.assertFalse((self.cards / "server.json").exists())  # a short reply starts nothing
+        self.assertIn("This reply: http://127.0.0.1:", self.stop(LONG, self.wrote(self.home / "a.txt")))
+        self.assertEqual(self.stop(LONG), "")  # the same reply is listed once
+        self.assertTrue(self.stop("Code:\n```py\n" + "x = 1\n" * 10 + "```"))
+        self.assertTrue(self.stop("长" * 100 * 21))  # Chinese text is two columns wide
+        page = self.pages()[-1]
+        self.assertEqual((page["title"], page["prompt"], page["unread"]), ("Result", "Write a report", True))
+        self.assertEqual(json.loads(self.http(f"/api/pages/{page['id']}")[1])["text"], LONG)
+        self.assertEqual(self.http(f"/api/pages/{page['id']}", token=False)[0], 403)
+        self.http(f"/api/pages/{page['id']}/seen/{page['stamp']}", {"x": 1})
+        self.assertFalse(self.pages()[-1]["unread"])
+
+    def test_new_files(self):
+        report, old, hidden = self.home / "my report.md", self.home / "docs/old.md", self.home / ".claude/note.md"
+        for f in (report, old, hidden):
+            f.parent.mkdir(exist_ok=True)
+            f.write_text("# First")
+        self.assertEqual(self.stop("Done.", self.wrote(hidden)), "")
+        self.assertEqual(self.stop("Done.", self.wrote(old, "The file has been updated")), "")
+        self.assertIn("my report.md: http", self.stop("Done.", self.wrote(report)))
+        self.assertEqual(self.stop("Done.", self.wrote(report)), "")
+        self.assertIn("old.md: http", self.stop("I changed `docs/old.md`.", self.wrote(old, "The file has been updated")))
+        page = self.pages()[0]
+        self.http(f"/api/pages/{page['id']}/seen/{page['stamp']}", {"x": 1})
+        old.write_text("# Second")
+        self.assertTrue(self.pages()[0]["unread"])
+        self.assertEqual(json.loads(self.http(f"/api/pages/{page['id']}")[1])["text"], "# Second")
+        old.unlink()
+        self.assertEqual(self.http(f"/api/pages/{page['id']}")[0], 404)
+
+    def test_codex_patch(self):
+        (self.home / "plan.md").write_text("x")
+        patch = "*** Begin Patch\n*** Add File: plan.md\n+x\n*** End Patch"
+        log = [{"type": "event_msg", "payload": {"type": "item_completed", "item": {"type": "UserMessage", "content": "go"}}},
+               {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "apply_patch", "call_id": "1", "input": patch}}]
+        self.assertIn("plan.md: http", self.stop("Done.", log, "codex"))
+
+    def test_show_and_limit(self):
+        f = self.home / "a.md"
+        f.write_text("text")
+        self.assertIn("a.md: http", self.run_script("bin/card.py", "show", str(f)))
+        self.run_script("bin/card.py", "show", str(self.home / "none.md"), ok=False)
+        index = self.cards / "pages/index.json"
+        first = json.loads(index.read_text())[0]
+        index.write_text(json.dumps([{**first, "id": f"p-{i:012x}"} for i in range(100)]))
+        self.stop(LONG)
+        self.assertEqual(len(self.pages()), 100)
+
+    def test_bad_input_does_not_break_the_session(self):
+        self.assertEqual(self.run_script("hooks/page_hook.py", "--tool", "claude", stdin="not json"), "")
+        self.assertIn("page", (self.home / "data/agentic-code/hook-errors.log").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

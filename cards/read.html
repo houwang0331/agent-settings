@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading</title>
+<link rel="stylesheet" href="/page.css">
+<link rel="stylesheet" href="/read.css">
+</head>
+<body class="read">
+<aside id="side">
+  <div class="top"><strong>Reading</strong><a id="questions" href="/cards" hidden></a></div>
+  <ul id="list"></ul>
+</aside>
+<main>
+  <button id="back" type="button">← All pages</button>
+  <div id="stage"></div>
+  <p id="status" role="status"></p>
+</main>
+<nav id="toc" aria-label="Headings" hidden></nav>
+<script src="/vendor/markdown-it.min.js"></script>
+<script src="/vendor/highlight.min.js"></script>
+<script src="/common.js"></script>
+<script src="/read.js"></script>
+</body>
+</html>
