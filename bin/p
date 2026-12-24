@@ -2,7 +2,9 @@
 """Create projects and tasks, and open an agent in a task.
 
   p project <name>                     create a project in ~/projects
-  p task <project> <task> [options]    create the task if it is new, then open the agent in it
+  p task [project] <task> [options]    create the task if it is new, then open the agent in it
+
+Without a project, `p task` uses the project that contains the current folder.
 """
 import argparse
 import os
@@ -55,6 +57,20 @@ def new_project(name: str) -> Path:
     make(project / "knowledge" / "index.md", "# Knowledge\n", made)
     make(project / "tasks" / ".gitkeep", "", made)
     print(f"{project}: {T.commit(project, made, f'Create project {name}') if made else 'already exists'}")
+    return project
+
+
+def find_project(name: str | None) -> Path:
+    """The named project, or the one that contains the current folder."""
+    if name:
+        project = T.PROJECTS / T.check_name("project", name)
+        if not (project / "tasks").is_dir():
+            raise SystemExit(f"No project '{name}'. Create it with: p project {name}")
+        return project
+    project, _ = T.locate(Path.cwd())
+    if not project:
+        raise SystemExit(f"{Path.cwd()} is not in a project. Give the project name: p task <project> <task>\n"
+                         "To create a project: p project <name>")
     return project
 
 
@@ -117,7 +133,7 @@ def main() -> None:
     s = sub.add_parser("project", help="create a project")
     s.add_argument("name")
     s = sub.add_parser("task", help="create a task if it is new, then open the agent in it")
-    s.add_argument("project")
+    s.add_argument("project", nargs="?", help="default: the project that contains the current folder")
     s.add_argument("task")
     s.add_argument("--goal", default="", help="the goal of a new task")
     s.add_argument("--session", help="add an earlier session (id, or its first characters) to the task")
@@ -130,9 +146,7 @@ def main() -> None:
     if a.cmd == "project":
         new_project(a.name)
         return
-    project = T.PROJECTS / T.check_name("project", a.project)
-    if not (project / "tasks").is_dir():
-        raise SystemExit(f"No project '{a.project}'. Create it with: p project {a.project}")
+    project = find_project(a.project)
     task = new_task(project, a.task, T.one_line(a.goal))
     if a.session:
         add_session(project, task, a.session)

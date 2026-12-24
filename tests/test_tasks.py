@@ -75,6 +75,20 @@ class TestP(Base):
         self.assertIn(f"--add-dir {self.home}/repos", out)
         self.assertNotIn("/gone", out)
 
+    def test_current_project(self):
+        self.make_task()
+        for cwd, name in ((self.home / "projects/demo", "two"), (self.task, "three")):
+            out = self.run_script("bin/p", "task", name, "--goal", "Go", "--no-open", cwd=cwd)
+            self.assertIn(f"cd {self.home}/projects/demo/tasks/{name} &&", out)
+            self.assertIn(f"Create task {name}", self.log())
+        self.run_script("bin/p", "project", "other")
+        self.run_script("bin/p", "task", "other", "four", "--no-open", cwd=self.task)
+        self.assertTrue((self.home / "projects/other/tasks/four/TASK.md").is_file())
+        plain = self.home / "projects" / "plain"
+        plain.mkdir()
+        for cwd in (self.home, plain):
+            self.assertIn("is not in a project", self.run_script("bin/p", "task", "five", cwd=cwd, ok=False))
+
     def test_refuses(self):
         self.run_script("bin/p", "project", "Bad Name", ok=False)
         self.run_script("bin/p", "task", "nope", "x", ok=False)

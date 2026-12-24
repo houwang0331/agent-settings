@@ -28,7 +28,7 @@ EVENT_CHARS = 12000
 def where(a, need_task=True):
     project, task = T.locate(a.task or os.getcwd())
     if not project or (need_task and not task):
-        raise SystemExit("Not in a task folder. Open the task with `p task <project> <task>`, or give --task <folder>.")
+        raise SystemExit("Not in a task folder. Open the task with `p task [project] <task>`, or give --task <folder>.")
     return project, task
 
 

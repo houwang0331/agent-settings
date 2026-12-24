@@ -24,7 +24,7 @@ A new session must continue a task without the user explaining it again, in both
 
 ## How it works
 
-1. `p task` opens the agent in the task folder. The start hooks find the task from that folder and load `RULES.md`, `project-rules.md`, the knowledge indexes and `TASK.md`.
+1. `p task` opens the agent in the task folder. Without a project name, it uses the project that contains the current folder. The start hooks find the task from that folder and load `RULES.md`, `project-rules.md`, the knowledge indexes and `TASK.md`.
 2. After each turn, hooks save the session history and record the session in `sessions.json`.
 3. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the entries are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time.
 4. If a session has a user request that `task-update` has not processed, the start hook says so.

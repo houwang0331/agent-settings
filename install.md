@@ -20,6 +20,7 @@ Changing settings inside Claude Code (for example with `/config`) writes through
 ```bash
 p project anki-make                                   # create a project
 p task anki-make fix-export --goal "Keep audio files" # create a task and open the default agent
+p task fix-export                                     # the same, from a folder inside the project
 p task anki-make fix-export --codex                   # open the same task in Codex
 p task anki-make new-task --session 05aa6518          # start a task from an earlier session
 ```
