@@ -1,8 +1,7 @@
-"""Pages: long replies and Markdown files that the user reads in the browser. Standard library only.
+"""Pages: Markdown files that the user reads in the browser. Standard library only.
 
 <data>/cards/pages/
-  index.json    one record per page, newest first
-  <id>.md       the text of a reply; a file page has no copy, because the page shows the file itself
+  index.json    one record per file, newest first; there is no copy, because the page shows the file itself
 """
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ import save_sessions as S  # noqa: E402
 PAGES = C.CARDS / "pages"
 INDEX = PAGES / "index.json"
 PAGE_ID = re.compile(r"p-[0-9a-f]{12}\Z")
-KEEP = 100  # older pages are removed; the session history and the files still have the text
+KEEP = 100  # older records are removed; the files stay
 FILE_BYTES = 2_000_000
 LONG_ROWS, LONG_CODE, COLUMNS = 40, 10, 100  # a long reply: rows in a terminal, or lines in one code block
 MARKDOWN = (".md", ".markdown")
@@ -42,20 +41,12 @@ def is_long(text: str) -> bool:
     return rows(text) >= LONG_ROWS or any(b.count("\n") >= LONG_CODE for b in CODE_BLOCK.findall(text))
 
 
-def title_of(text: str) -> str:
-    lines = [x.strip() for x in re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S).splitlines()]
-    lines = [x for x in lines if re.search(r"\w", x) and not x.startswith("```")]
-    best = next((x for x in lines if re.match(r"#{1,6}\s", x)), lines[0] if lines else "Reply")
-    best = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", best)
-    return T.one_line(re.sub(r"^[#>\-\s]+|[*`]", "", best))[:120]
-
-
 # --------------------------------------------------------------------------- storage
 
 
 def load() -> list[dict]:
     try:
-        return json.loads(T.read(INDEX) or "[]")
+        return [r for r in json.loads(T.read(INDEX) or "[]") if r["source"] == "file"]  # older versions also saved replies
     except ValueError:
         return []
 
@@ -64,30 +55,15 @@ def save(records: list[dict]) -> None:
     T.write_atomic(INDEX, json.dumps(records, ensure_ascii=False, indent=1) + "\n")
 
 
-def put(page: dict, text: str | None = None) -> None:
+def put(page: dict) -> None:
     """Add a page at the top of the list, or move it there."""
     PAGES.mkdir(parents=True, exist_ok=True)
     with T.lock(PAGES):
-        records = [page] + [r for r in load() if r["id"] != page["id"]]
-        if text is not None:
-            T.write_atomic(PAGES / f"{page['id']}.md", text)
-        save(records[:KEEP])
-        for old in records[KEEP:]:
-            (PAGES / f"{old['id']}.md").unlink(missing_ok=True)
+        save(([page] + [r for r in load() if r["id"] != page["id"]])[:KEEP])
 
 
 def make_id(*parts: str) -> str:
     return "p-" + hashlib.sha256("\0".join(parts).encode()).hexdigest()[:12]
-
-
-def add_reply(text: str, session: str, cwd: str, agent: str, prompt: str) -> str:
-    """The page's ID, or an empty string if this reply already has a page."""
-    pid = make_id("reply", session, text)
-    if any(r["id"] == pid for r in load()):
-        return ""
-    put({"id": pid, "source": "reply", "title": title_of(text), "prompt": prompt, "place": C.place(cwd),
-         "agent": agent, "at": T.now(), "seen": ""}, text)
-    return pid
 
 
 def add_file(path: Path, cwd: str, agent: str, again=False) -> str:
@@ -103,8 +79,6 @@ def add_file(path: Path, cwd: str, agent: str, again=False) -> str:
 
 def stamp(page: dict) -> str:
     """Changes when the text of the page changes. Empty if the file is gone."""
-    if page["source"] == "reply":
-        return "1"
     try:
         return str(Path(page["path"]).stat().st_mtime_ns)
     except OSError:
@@ -113,13 +87,11 @@ def stamp(page: dict) -> str:
 
 def view(page: dict) -> dict:
     s = stamp(page)
-    out = {k: page.get(k, "") for k in ("id", "source", "title", "prompt", "place", "agent", "at", "path")}
+    out = {k: page.get(k, "") for k in ("id", "source", "title", "place", "agent", "at", "path")}
     return {**out, "stamp": s, "unread": bool(s) and page["seen"] != s}
 
 
 def text_of(page: dict) -> str | None:
-    if page["source"] == "reply":
-        return T.read(PAGES / f"{page['id']}.md")
     try:
         with open(page["path"], "rb") as f:
             data = f.read(FILE_BYTES + 1)
@@ -148,12 +120,6 @@ def last_turn(transcript: Path, tool: str) -> tuple[dict | None, list[dict]]:
     (S.normalize_claude if tool == "claude" else S.normalize_codex)(em, text, set())
     start = max((i for i, e in enumerate(em.events) if T.is_prompt(e)), default=-1)
     return (em.events[start] if start >= 0 else None), em.events[start + 1:]
-
-
-def prompt_text(event: dict | None) -> str:
-    text = event["input"].get("text", "") if event else ""
-    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S)
-    return T.one_line(re.sub(r"<[^>\n]{1,80}>", " ", text))[:300]
 
 
 def new_files(request: dict | None, events: list[dict], reply: str, cwd: str) -> list[Path]:

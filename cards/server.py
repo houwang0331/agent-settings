@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """The local server of the card page. `card.py` starts it; it listens only on this computer (127.0.0.1).
 
-It stops by itself when no page is open and no card is waiting for twelve hours, so that the address of a page
-in the terminal still works some time later.
+It runs until the computer stops or `card.py stop` is used. The next hook of an agent starts it again.
 """
 import fcntl
 import hashlib
@@ -23,15 +22,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cardlib as C  # noqa: E402
 import herdr as H  # noqa: E402
 import pagelib as P  # noqa: E402
+import sessionlib as S  # noqa: E402
 import tasklib as T  # noqa: E402
 
 PORT = int(os.environ.get("CARD_PORT", "8377"))
-IDLE = 12 * 3600
 HOLD = 20  # seconds that a request for changes stays open
-STATIC = {"/": ("read.html", "text/html"), "/cards": ("page.html", "text/html"), "/sessions": ("sessions.html", "text/html"),
-          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "read.js", "page.js", "sessions.js", "vendor/markdown-it.min.js",
-                                                       "vendor/highlight.min.js")},
-          **{f"/{n}": (n, "text/css") for n in ("page.css", "read.css", "sessions.css")}}
+STATIC = {"/": ("app.html", "text/html"), "/files": ("read.html", "text/html"), "/cards": ("page.html", "text/html"),
+          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "read.js", "page.js", "vendor/markdown-it.min.js",
+                                                       "vendor/highlight.min.js", "vendor/qrcode.js")},
+          **{f"/{n}": (n, "text/css") for n in ("page.css", "app.css", "read.css")}}
 PAGE_RULES = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
               "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 # HTML from an agent runs without the page's origin and without a network connection.
@@ -63,7 +62,18 @@ def page_list() -> dict:
 
 
 def session_list() -> dict:
-    return with_version({"sessions": [{**s, "place": C.place(s["cwd"])} for s in H.sessions()]})
+    return with_version({**S.listing(), "questions": len(C.open_cards())})
+
+
+def chat(sid: str) -> dict:
+    return with_version(S.chat(sid) or {"messages": [], "left_out": 0})
+
+
+def screen(pane: str) -> dict:
+    try:
+        return with_version({"screen": H.screen(pane)})
+    except H.Problem as e:
+        return with_version({"screen": "", "problem": str(e)})
 
 
 def with_version(d: dict) -> dict:
@@ -106,10 +116,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.local():
             return
         url = urlsplit(self.path)
-        query = parse_qs(url.query)
+        query = parse_qs(url.query, keep_blank_values=True)
+        version = query.get("v", [""])[0]
         page = re.fullmatch(r"/p-[0-9a-f]{12}", url.path)
         if url.path in STATIC or page:
-            name, kind = STATIC["/" if page else url.path]
+            name, kind = STATIC["/files" if page else url.path]
             self.send(200, (C.CODE / name).read_bytes(), kind, PAGE_RULES)
         elif url.path.startswith(("/file/", "/frame/")):
             self.card_file(url.path, query.get("k", [""])[0])
@@ -120,15 +131,15 @@ class Handler(BaseHTTPRequestHandler):
                 pages = state["active"] > 0 or time.time() - state["seen"] < 3
             self.send(200, {"code": state["code"], "pages": pages})
         elif url.path == "/api/cards":
-            self.changes(snapshot, query.get("v", [""])[0])
+            self.changes(snapshot, version)
         elif url.path == "/api/pages":
-            self.changes(page_list, query.get("v", [""])[0])
+            self.changes(page_list, version)
         elif m := re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})", url.path):
             self.page_text(m[1])
-        elif url.path == "/api/sessions":
-            self.herdr(lambda: self.changes(session_list, query.get("v", [""])[0]))
-        elif m := re.fullmatch(r"/api/sessions/([^/]+)/screen", url.path):
-            self.herdr(lambda: self.changes(lambda: with_version({"screen": H.screen(m[1])}), query.get("v", [""])[0]))
+        elif url.path == "/api/watch":
+            self.watch({k: v[0] for k, v in query.items()})
+        elif url.path == "/api/hosts":
+            self.send(200, {"hosts": sorted(C.hosts() - {"127.0.0.1", "localhost"})})
         else:
             self.send(404, {"error": "Not found"})
 
@@ -144,8 +155,8 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("The text is too long.")
         return json.loads(self.rfile.read(size))
 
-    def session_input(self, target: str, what: str):
-        """Send what the user typed or pressed on the page to the session."""
+    def terminal_input(self, pane: str, what: str):
+        """Send what the user typed or pressed on the page to the terminal."""
         try:
             body = self.body()
             value = body["keys" if what == "keys" else "text"]
@@ -157,9 +168,26 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         def action():
-            {"message": H.send, "type": H.type_text, "keys": H.press}[what](target, value)
-            self.send(200, {})
+            left = ""
+            if what == "keys":
+                S.press(pane, value, str(body.get("screen", "")))
+            elif what == "type":
+                H.type_text(pane, value)
+            else:
+                left = S.send(pane, value, body.get("force") is True)
+            self.send(200, {"unfinished": left, "at": T.now()})
         self.herdr(action)
+
+    def chat_seen(self, sid: str):
+        try:
+            ts = self.body()["ts"]
+            if not T.ts_key(ts):
+                raise ValueError("Bad request")
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            self.send(400, {"error": str(e)})
+            return
+        S.mark_seen(sid, ts)
+        self.send(200, {})
 
     def page_text(self, pid: str):
         page = next((p for p in P.load() if p["id"] == pid), None)
@@ -183,6 +211,34 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(0.25)
                 now = make()
             self.send(200, now)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            with state_lock:
+                state["active"] -= 1
+                state["seen"] = time.time()
+
+    def watch(self, q: dict):
+        """The list, the open chat and the open screen, in one request, because a browser allows few at the same time.
+
+        Answers with the parts that differ from the versions that the browser has, or with nothing after HOLD seconds.
+        """
+        parts = [("list", session_list, 4)]  # name, function, and how many rounds of 0.25 seconds between two checks
+        if S.SESSION_ID.match(q.get("chat", "")):
+            parts.append(("chat", lambda: chat(q["chat"]), 2))
+        if q.get("pane"):
+            parts.append(("screen", lambda: screen(q["pane"]), 1))
+        with state_lock:
+            state["active"] += 1
+        try:
+            news, n, end = {}, 0, time.time() + HOLD
+            while not news and time.time() < end and not self.page_left():
+                if n:
+                    time.sleep(0.25)
+                made = [(name, make()) for name, make, every in parts if n % every == 0]
+                news = {name: value for name, value in made if value["version"] != q.get(f"{name}_v")}
+                n += 1
+            self.send(200, news)
         except (BrokenPipeError, ConnectionResetError):
             pass
         finally:
@@ -216,9 +272,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         m = re.fullmatch(r"/api/cards/(c-[0-9a-f]{8})/answer", self.path)
         seen = re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/seen/(\d{1,20})", self.path)
-        session = re.fullmatch(r"/api/sessions/([^/]+)/(message|type|keys)", self.path)
-        if session:
-            self.session_input(session[1], session[2])
+        terminal = re.fullmatch(r"/api/terminals/([^/]+)/(message|type|keys)", self.path)
+        read = re.fullmatch(r"/api/chat/([0-9a-f-]{36})/seen", self.path)
+        if terminal:
+            self.terminal_input(terminal[1], terminal[2])
+        elif read:
+            self.chat_seen(read[1])
         elif seen:
             P.mark_seen(seen[1], seen[2])
             self.send(200, {})
@@ -254,17 +313,6 @@ def bind() -> Server:
     raise SystemExit(f"No free port from {PORT} to {PORT + 9}: {error}")
 
 
-def stop_when_idle(server: Server):
-    start = time.time()
-    while True:
-        time.sleep(5)
-        with state_lock:
-            quiet = state["active"] == 0 and time.time() - max(state["seen"], start) > IDLE
-        if quiet and not C.open_cards():
-            server.shutdown()
-            return
-
-
 def main():
     C.prepare()
     with open(C.CARDS / ".server.lock", "w") as lock:
@@ -275,7 +323,6 @@ def main():
         server = bind()
         info = C.CARDS / "server.json"
         T.write_atomic(info, json.dumps({"port": server.server_address[1], "pid": os.getpid()}))
-        threading.Thread(target=stop_when_idle, args=(server,), daemon=True).start()
         try:
             server.serve_forever(poll_interval=0.2)
         finally:

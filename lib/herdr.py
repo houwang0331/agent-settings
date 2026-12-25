@@ -51,12 +51,12 @@ def sessions() -> list[dict]:
     """status: working, idle, blocked (waits for the user), done or unknown"""
     agents = json.loads(_run("agent", "list"))["result"]["agents"]
     return [{"id": a["pane_id"], "agent": a.get("agent", ""), "status": a.get("agent_status", "unknown"),
-             "title": a.get("terminal_title_stripped", ""), "cwd": a.get("cwd", "")} for a in agents]
+             "title": a.get("terminal_title_stripped", ""), "cwd": a.get("foreground_cwd") or a.get("cwd", "")} for a in agents]
 
 
-def screen(target: str) -> str:
+def screen(target: str, colors=False) -> str:
     """What the terminal shows now. Older lines are not read, because Herdr scrolls the user's terminal to get them."""
-    text = _run("agent", "read", _agent(target), "--source", "visible")
+    text = _run("agent", "read", _agent(target), "--source", "visible", *(["--format", "ansi"] if colors else []))
     text = "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
     return re.sub(r"\n{4,}", "\n\n\n", text)  # an agent leaves many empty lines above its input field
 

@@ -1,9 +1,10 @@
 "use strict";
-// The reading page: a list of long replies and Markdown files, and the text of one of them.
+// The reading page: a list of Markdown files, and the text of one of them.
 
 let pages = [];
 let version = "";
-let openId = location.pathname.slice(1);
+const idOf = () => (location.pathname.startsWith("/p-") ? location.pathname.slice(1) : "");
+let openId = idOf();
 let drawn = ""; // id and stamp of the text on the screen
 let last = 0; // the newest request for a text; an older answer is ignored
 
@@ -19,7 +20,7 @@ function drawList() {
       href: `/${p.id}`, className: `${p.unread ? "unread" : ""} ${p.stamp ? "" : "gone"}`,
       ...(p.id === openId ? { "aria-current": "page" } : {}),
       onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(p.id); } },
-    }, el("b", {}, p.title), el("small", {}, `${p.source === "file" ? "File" : "Reply"} · ${p.place} · ${when(p.at)}`)))));
+    }, el("b", {}, p.title), el("small", {}, `${p.place} · ${when(p.at)}`)))));
   const unread = pages.filter((p) => p.unread).length;
   document.title = `${unread ? `(${unread}) ` : ""}${pages.find((p) => p.id === openId)?.title || "Reading"}`;
 }
@@ -39,7 +40,7 @@ async function show() {
     drawn = "";
     $("toc").hidden = true;
     $("stage").replaceChildren(el("p", { className: "empty" }, pages.length
-      ? "Choose a page from the list." : "No pages yet. Long replies and new Markdown files appear here."));
+      ? "Choose a file from the list." : "No files yet. New Markdown files appear here."));
     return;
   }
   const key = `${openId} ${p?.stamp}`;
@@ -59,10 +60,9 @@ async function show() {
   const { body, headings } = markdown(page.text);
   const all = el("button", { type: "button", onclick: () => copy(page.text, all) }, "Copy Markdown");
   $("stage").replaceChildren(el("article", { className: "card" },
-    el("p", { className: "meta" }, el("span", { className: "kind" }, page.source === "file" ? "File" : "Reply"),
+    el("p", { className: "meta" }, el("span", { className: "kind" }, "File"),
       el("span", {}, page.place), el("span", {}, page.agent), el("span", {}, when(page.at)), all),
     page.path ? el("p", { className: "from" }, page.path) : "",
-    page.prompt ? el("p", { className: "from" }, `You asked: ${page.prompt}`) : "",
     body));
   $("toc").hidden = headings.length < 3;
   $("toc").replaceChildren(...headings.map((h) =>
@@ -101,7 +101,7 @@ async function listen() {
   }
 }
 
-$("back").onclick = () => { openId = ""; history.pushState(null, "", "/"); show(); };
-addEventListener("popstate", () => { if (location.hash.length < 2) go(location.pathname.slice(1), true); });
+$("back").onclick = () => { openId = ""; history.pushState(null, "", "/files"); show(); };
+addEventListener("popstate", () => { if (location.hash.length < 2) go(idOf(), true); });
 
 listen();

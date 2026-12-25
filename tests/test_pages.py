@@ -28,17 +28,11 @@ class TestPages(CardBase):
 
     def test_long_reply(self):
         self.assertEqual(self.stop("Short answer.\n1. Yes\n2. No"), "")
-        self.assertFalse((self.cards / "server.json").exists())  # a short reply starts nothing
-        self.assertIn("This reply: http://127.0.0.1:", self.stop(LONG, self.wrote(self.home / "a.txt")))
-        self.assertEqual(self.stop(LONG), "")  # the same reply is listed once
+        self.assertTrue((self.cards / "server.json").exists())  # the page is ready after every turn
+        self.assertRegex(self.stop(LONG), rf"This reply: http://127.0.0.1:\d+/\?{SID}$")
         self.assertTrue(self.stop("Code:\n```py\n" + "x = 1\n" * 10 + "```"))
         self.assertTrue(self.stop("长" * 100 * 21))  # Chinese text is two columns wide
-        page = self.pages()[-1]
-        self.assertEqual((page["title"], page["prompt"], page["unread"]), ("Result", "Write a report", True))
-        self.assertEqual(json.loads(self.http(f"/api/pages/{page['id']}")[1])["text"], LONG)
-        self.assertEqual(self.http(f"/api/pages/{page['id']}", token=False)[0], 403)
-        self.http(f"/api/pages/{page['id']}/seen/{page['stamp']}", {"x": 1})
-        self.assertFalse(self.pages()[-1]["unread"])
+        self.assertEqual(self.pages(), [])
 
     def test_new_files(self):
         report, old, hidden = self.home / "my report.md", self.home / "docs/old.md", self.home / ".claude/note.md"

@@ -254,7 +254,7 @@ def card_answers(e: dict) -> list[str]:
 
 def is_prompt(e: dict) -> bool:
     """Text that the user typed. Leaves out harness messages."""
-    return e["kind"] == "prompt" and not e["input"].get("text", "").lstrip().startswith(
+    return e["kind"] == "prompt" and not e.get("subagent") and not e["input"].get("text", "").lstrip().startswith(
         ("<task-notification", "<local-command", "<system-reminder"))
 
 

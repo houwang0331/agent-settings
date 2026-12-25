@@ -12,6 +12,10 @@
             "type": "command",
             "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" start task --tool codex || true",
             "additionalContextLimit": 8000
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/page_hook.py\" --tool codex || true"
           }
         ]
       }

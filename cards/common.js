@@ -12,10 +12,10 @@ function saveKey(text) {
 }
 if (location.hash.length > 1) {
   saveKey(location.hash);
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
 }
 // A link to a page that is already open changes only the part after #, and the browser does not load the page again.
-addEventListener("hashchange", () => { if (saveKey(location.hash)) location.replace(location.pathname); });
+addEventListener("hashchange", () => { if (saveKey(location.hash)) location.replace(location.pathname + location.search); });
 
 const api = (path, options = {}) =>
   fetch(path, { ...options, headers: { "X-Card-Token": localStorage.getItem(KEY) || "" } });

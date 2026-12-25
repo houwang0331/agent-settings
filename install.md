@@ -35,7 +35,7 @@ p task anki-make new-task --session 05aa6518          # start a task from an ear
 | `/worktree` | `$worktree` | Creates the worktree for a code change |
 | `/card` | `$card` | Shows a Markdown file, or a question with pictures, on the local web page |
 
-Long replies and new Markdown files appear on a local web page by themselves, and the terminal shows one line with the address. Open the page the first time with `python3 ~/repos/agent-settings/bin/card.py open`, which gives the browser its key. `card.py show <file.md>` puts any Markdown file on the page.
+The local web page shows every session that runs in Herdr, with its chat and its terminal, and new Markdown files. It needs `herdr`; without it, the page shows only saved sessions. After an update from a version without the page, run `python3 ~/repos/agent-settings/session-history/save_sessions.py all --force` once, so that old sessions get their titles. Open the page the first time with `python3 ~/repos/agent-settings/bin/card.py open`, which gives the browser its key. `card.py show <file.md>` puts any Markdown file on the page.
 
 The design is in `DESIGN.md`. Run the tests with:
 

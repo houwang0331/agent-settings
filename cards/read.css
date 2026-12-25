@@ -5,7 +5,8 @@
 
 #side { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); }
 #side .top { display: flex; justify-content: space-between; padding: 24px 20px 12px; }
-#questions { color: var(--warn); }
+#side .top a { color: var(--muted); }
+#side #questions { color: var(--warn); }
 #list { margin: 0; padding: 0 8px 24px; list-style: none; }
 #list a { display: block; padding: 8px 12px; border-radius: 8px; color: inherit; text-decoration: none; }
 #list a:hover { background: var(--card); }

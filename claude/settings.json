@@ -15,6 +15,10 @@
           {
             "type": "command",
             "command": "python3 \"$HOME/repos/agent-settings/hooks/task_hook.py\" start task --tool claude || true"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/repos/agent-settings/hooks/page_hook.py\" --tool claude || true"
           }
         ]
       }

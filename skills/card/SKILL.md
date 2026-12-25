@@ -6,7 +6,7 @@ allowed-tools: Bash(python3 ~/repos/agent-settings/bin/card.py:*)
 
 # Show a Markdown file
 
-Run `python3 ~/repos/agent-settings/bin/card.py show <file.md>`. It opens the browser. Long replies and new Markdown files are added to the page by a hook, so do not add them yourself.
+Run `python3 ~/repos/agent-settings/bin/card.py show <file.md>`. It opens the browser. The page already shows every reply, and a hook adds new Markdown files, so do not add them yourself.
 
 Never move a short question to the page. Questions of `grill` stay in the chat.
 

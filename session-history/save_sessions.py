@@ -20,10 +20,10 @@ import shlex
 import sys
 import tempfile
 import traceback
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2: "subagent" on events of a subagent, and the title of a session in "input"
 HOME = Path.home()
 DEFAULT_ROOT = Path(os.environ.get("SESSION_HISTORY_ROOT", HOME / "data" / "agentic-code" / "session-history"))
 CLAUDE_DIR = HOME / ".claude" / "projects"
@@ -89,6 +89,7 @@ class Emitter:
     def __init__(self, tool: str, session_id: str):
         self.tool, self.session_id = tool, session_id
         self.ts = self.model = self.cwd = ""
+        self.subagent = False
         self.events: list[dict] = []
 
     def emit(self, kind, *, call_id="", name="", input=None, output="", is_error=False, model=None):
@@ -97,6 +98,7 @@ class Emitter:
             "kind": kind, "call_id": call_id or "", "name": name or "", "input": input or {},
             "output": output if isinstance(output, str) else json.dumps(output, ensure_ascii=False),
             "is_error": bool(is_error), "model": model or self.model, "cwd": self.cwd,
+            **({"subagent": True} if self.subagent else {}),
         })
 
     def unknown(self, record, name=""):
@@ -213,7 +215,8 @@ def normalize_claude(em: Emitter, text: str, seen: set) -> None:
                 em.emit("tokens", call_id=mid or "", input=usage)
 
         elif t in CLAUDE_META_TYPES:
-            em.emit("meta", name=t + (":" + r["subtype"] if r.get("subtype") else ""))
+            title = r.get("customTitle") or r.get("aiTitle")
+            em.emit("meta", name=t + (":" + r["subtype"] if r.get("subtype") else ""), input={"title": title} if title else None)
         else:
             em.unknown(r, str(t))
 
@@ -364,7 +367,20 @@ def detect_tool(path: Path) -> str:
     return "claude"
 
 
-def save_session(path: Path, root: Path, tool: str | None = None) -> dict:
+def add_last_reply(em: Emitter, reply: str) -> None:
+    """Add the response that the hook received, if the log does not have it yet. The next save has it from the log."""
+    reply = redact(reply)
+    for e in reversed(em.events):
+        if e["kind"] == "prompt" and not e.get("subagent"):
+            break
+        if e["kind"] == "reply" and reply.strip() in e["output"]:
+            return
+    em.subagent = False
+    em.ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    em.emit("reply", output=reply)
+
+
+def save_session(path: Path, root: Path, tool: str | None = None, last_reply: str = "") -> dict:
     path = Path(path).expanduser()
     tool = tool or detect_tool(path)
     text = path.read_text("utf-8", errors="replace")
@@ -399,6 +415,7 @@ def save_session(path: Path, root: Path, tool: str | None = None) -> dict:
     seen: set = set()
     if tool == "claude":
         normalize_claude(em, main_text, seen)
+        em.subagent = True
         for t in extra_texts:  # subagent sessions, folded into the parent session
             em.ts = ""
             normalize_claude(em, t, seen)
@@ -406,6 +423,8 @@ def save_session(path: Path, root: Path, tool: str | None = None) -> dict:
     else:
         normalize_codex(em, main_text, seen)
 
+    if last_reply.strip():
+        add_last_reply(em, last_reply)
     out = root / "normalized" / date / f"{tool}-{sid}.jsonl"
     body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in em.events)
     _atomic_write_bytes(out, body.encode("utf-8"))
@@ -474,7 +493,7 @@ def main(argv=None) -> int:
             payload = json.load(sys.stdin)
             tp = payload.get("transcript_path")
             if tp and Path(tp).expanduser().is_file():
-                _log(root, _summary(save_session(Path(tp), root, args.tool)))
+                _log(root, _summary(save_session(Path(tp), root, args.tool, payload.get("last_assistant_message") or "")))
         except Exception:
             _log(root, "ERROR " + traceback.format_exc().replace("\n", " | "))
         return 0

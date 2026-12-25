@@ -31,15 +31,21 @@ A new session must continue a task without the user explaining it again, in both
 4. If a session has a user request that `task-update` has not processed, the start hook says so.
 5. `guard_hook.py` blocks file edits in main clones under `~/repos`. It checks edit tools fully and only common forms of shell commands.
 
-## Reading page and cards
+## The page
 
-Long text is hard to read in a terminal, so it also appears on a local web page. Short text and questions, such as those of `grill`, stay in the terminal.
+The page is a thin layer on the terminals of Herdr. The agents run in Herdr as before, and the page does not change how the terminal works. `lib/herdr.py` is the only file that knows Herdr.
 
-1. `page_hook.py` runs when an agent stops. It adds a page for a reply that needs 40 rows of a terminal or has a code block of 10 lines, for a Markdown file that the agent created, and for a changed Markdown file that the reply names. It leaves out hidden folders. The user sees one line with the address, and no window opens.
-2. A reply is saved as a copy in `cards/pages/`. A file has no copy: the page shows the file itself and changes when the file changes. The 100 newest pages are kept.
-3. `cards/server.py` listens only on 127.0.0.1. It refuses requests without the key in `cards/token`. It also refuses other host names, except those in `cards/hosts` in the data folder. To use the page on a phone, forward the port in a private network such as Tailscale and add the host name there. The server stops after twelve hours without an open page or an open card.
-4. HTML in Markdown is shown as text. The two libraries in `cards/vendor/` are copies, so the page needs no network.
-5. A card asks one question, with pictures if they help. Agents use it only when the user asks for it. `card.py ask` waits, and prints `CARD ANSWER <id>: {...}`. `task.py pending` finds the answer by that line, so `task-update` can save the decision.
+1. The list shows projects, tasks and sessions. "Needs you" shows sessions that wait for an answer or have an unread response. A response is read when the user opens it on the page, or sends the next message in that session.
+2. The chat comes from the session history, so there is no second copy of the responses. It shows sessions of the last 30 days. The history is saved when a turn ends, so the chat does not show a response while the agent still writes it.
+3. `page_hook.py` runs when a session starts and after each turn. It writes the terminal of the session to `cards/terminals.json`. An agent without this hook, such as pi, shows only its terminal screen. A session that an agent starts itself does not take the terminal.
+4. The page reads only the visible part of a terminal. Reading more moves the user's own view of the terminal.
+5. Before it sends a message, the page checks the input field of the terminal. If the field has text, or a menu is open, it asks the user first. It knows only fields that start with `❯` or `›`.
+6. Before it sends a number, Enter, Space or Tab, the page checks that the question on the screen is still the one that the user saw. Otherwise it sends nothing.
+7. `page_hook.py` also adds a page for a Markdown file that the agent created, and for a changed Markdown file that the reply names. It leaves out hidden folders. The page shows the file itself. The 100 newest files are kept. For a long reply or a new file, the terminal shows one line with the address.
+8. `cards/server.py` listens only on 127.0.0.1. It refuses requests without the key in `cards/token`, because the page can control the agents. It also refuses other host names, except those in `cards/hosts` in the data folder. To use the page on a phone, forward the port in a private network such as Tailscale, add the host name there, and scan the code under "Connect a phone". The code contains the key.
+9. The server runs until the computer restarts or `card.py stop`. The hooks start it again.
+10. HTML in Markdown is shown as text. The libraries in `cards/vendor/` are copies, so the page needs no network.
+11. A card asks one question, with pictures if they help. Agents use it only when the user asks for it. `card.py ask` waits, and prints `CARD ANSWER <id>: {...}`. `task.py pending` finds the answer by that line, so `task-update` can save the decision.
 
 ## Limits to know
 

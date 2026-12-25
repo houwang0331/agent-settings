@@ -7,7 +7,9 @@
   files/<id>/<n>    copies of the card's pictures
   server.json       port, process ID and code version of the running server
   token             the key that the page sends with each request
-  pages/            long replies and Markdown files to read; see pagelib.py
+  pages/            Markdown files to read; see pagelib.py
+  terminals.json    which session runs in which terminal; see sessionlib.py
+  seen.json         which responses the user has read; see sessionlib.py
   hosts             optional: other host names that may open the page, one per line, e.g. for a phone on a private network
 """
 from __future__ import annotations
@@ -66,7 +68,7 @@ def code_version() -> str:
     """Changes when the server's code changes, so that a command can replace an old server."""
     h = hashlib.sha256()
     for f in (CODE / "server.py", Path(__file__), Path(__file__).with_name("pagelib.py"),
-              Path(__file__).with_name("herdr.py"), Path(T.__file__)):
+              Path(__file__).with_name("herdr.py"), Path(__file__).with_name("sessionlib.py"), Path(T.__file__)):
         h.update(f.read_bytes())
     return h.hexdigest()[:16]
 
