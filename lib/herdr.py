@@ -1,0 +1,82 @@
+"""The only file that knows Herdr: list agent sessions, read a screen, send a message, type text, press keys.
+
+To use another terminal program, such as tmux, write these five functions again. Standard library only.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+
+TARGET = re.compile(r"w[0-9A-Za-z]+:p[0-9A-Za-z]+\Z")
+KEYS = {*"123456789", "up", "down", "left", "right", "enter", "esc", "tab", "shift+tab", "space", "backspace", "ctrl+c"}
+
+
+class Problem(Exception):
+    """Herdr refused or failed. The text is for the user; `code` is Herdr's own code."""
+
+    def __init__(self, text: str, code=""):
+        super().__init__(text)
+        self.code = code
+
+
+def _run(*args: str) -> str:
+    try:
+        p = subprocess.run([os.environ.get("HERDR_BIN_PATH") or "herdr", *args], capture_output=True, text=True, timeout=10,
+                           stdin=subprocess.DEVNULL)
+    except FileNotFoundError:
+        raise Problem("Herdr is not installed.") from None
+    except subprocess.TimeoutExpired:
+        raise Problem("Herdr did not answer in 10 seconds. The input may have arrived, so check the screen.") from None
+    if p.returncode:
+        text = (p.stdout + p.stderr).strip()
+        try:
+            error = json.loads(text)["error"]
+            raise Problem(error["message"], error["code"])
+        except (ValueError, KeyError, TypeError):
+            raise Problem(text[-300:] or "Herdr failed.") from None
+    return p.stdout
+
+
+def _agent(target: str) -> str:
+    """The target, if it is a terminal with an agent. Then the page can never type into a plain shell."""
+    if not TARGET.match(target):
+        raise Problem("This is not a session ID.")
+    _run("agent", "get", target)
+    return target
+
+
+def sessions() -> list[dict]:
+    """status: working, idle, blocked (waits for the user), done or unknown"""
+    agents = json.loads(_run("agent", "list"))["result"]["agents"]
+    return [{"id": a["pane_id"], "agent": a.get("agent", ""), "status": a.get("agent_status", "unknown"),
+             "title": a.get("terminal_title_stripped", ""), "cwd": a.get("cwd", "")} for a in agents]
+
+
+def screen(target: str) -> str:
+    """What the terminal shows now. Older lines are not read, because Herdr scrolls the user's terminal to get them."""
+    text = _run("agent", "read", _agent(target), "--source", "visible")
+    text = "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
+    return re.sub(r"\n{4,}", "\n\n\n", text)  # an agent leaves many empty lines above its input field
+
+
+def send(target: str, text: str) -> None:
+    """Send a message with Enter. Herdr refuses if the agent waits at a question."""
+    try:
+        _run("agent", "prompt", _agent(target), text)
+    except Problem as e:
+        if e.code == "agent_blocked":
+            raise Problem("Not sent: the agent waits at a question. Answer it with the keys.", e.code) from None
+        raise
+
+
+def type_text(target: str, text: str) -> None:
+    """Type one line without Enter, for example in the text field of a question."""
+    _run("pane", "send-text", _agent(target), " ".join(text.split()))
+
+
+def press(target: str, keys: list[str]) -> None:
+    if not keys or not set(keys) <= KEYS:
+        raise Problem("The page cannot press this key.")
+    _run("agent", "send-keys", _agent(target), *keys)

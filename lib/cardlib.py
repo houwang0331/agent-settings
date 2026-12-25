@@ -65,7 +65,8 @@ def file_key(cid: str) -> str:
 def code_version() -> str:
     """Changes when the server's code changes, so that a command can replace an old server."""
     h = hashlib.sha256()
-    for f in (CODE / "server.py", Path(__file__), Path(__file__).with_name("pagelib.py"), Path(T.__file__)):
+    for f in (CODE / "server.py", Path(__file__), Path(__file__).with_name("pagelib.py"),
+              Path(__file__).with_name("herdr.py"), Path(T.__file__)):
         h.update(f.read_bytes())
     return h.hexdigest()[:16]
 

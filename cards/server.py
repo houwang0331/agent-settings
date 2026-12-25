@@ -21,16 +21,17 @@ from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cardlib as C  # noqa: E402
+import herdr as H  # noqa: E402
 import pagelib as P  # noqa: E402
 import tasklib as T  # noqa: E402
 
 PORT = int(os.environ.get("CARD_PORT", "8377"))
 IDLE = 12 * 3600
 HOLD = 20  # seconds that a request for changes stays open
-STATIC = {"/": ("read.html", "text/html"), "/cards": ("page.html", "text/html"),
-          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "read.js", "page.js", "vendor/markdown-it.min.js",
+STATIC = {"/": ("read.html", "text/html"), "/cards": ("page.html", "text/html"), "/sessions": ("sessions.html", "text/html"),
+          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "read.js", "page.js", "sessions.js", "vendor/markdown-it.min.js",
                                                        "vendor/highlight.min.js")},
-          **{f"/{n}": (n, "text/css") for n in ("page.css", "read.css")}}
+          **{f"/{n}": (n, "text/css") for n in ("page.css", "read.css", "sessions.css")}}
 PAGE_RULES = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
               "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 # HTML from an agent runs without the page's origin and without a network connection.
@@ -59,6 +60,10 @@ def snapshot() -> dict:
 
 def page_list() -> dict:
     return with_version({"pages": [P.view(p) for p in P.load()], "questions": len(C.open_cards())})
+
+
+def session_list() -> dict:
+    return with_version({"sessions": [{**s, "place": C.place(s["cwd"])} for s in H.sessions()]})
 
 
 def with_version(d: dict) -> dict:
@@ -120,8 +125,41 @@ class Handler(BaseHTTPRequestHandler):
             self.changes(page_list, query.get("v", [""])[0])
         elif m := re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})", url.path):
             self.page_text(m[1])
+        elif url.path == "/api/sessions":
+            self.herdr(lambda: self.changes(session_list, query.get("v", [""])[0]))
+        elif m := re.fullmatch(r"/api/sessions/([^/]+)/screen", url.path):
+            self.herdr(lambda: self.changes(lambda: with_version({"screen": H.screen(m[1])}), query.get("v", [""])[0]))
         else:
             self.send(404, {"error": "Not found"})
+
+    def herdr(self, action):
+        try:
+            action()
+        except H.Problem as e:
+            self.send(409, {"error": str(e)})
+
+    def body(self) -> dict:
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= 100_000:
+            raise ValueError("The text is too long.")
+        return json.loads(self.rfile.read(size))
+
+    def session_input(self, target: str, what: str):
+        """Send what the user typed or pressed on the page to the session."""
+        try:
+            body = self.body()
+            value = body["keys" if what == "keys" else "text"]
+            parts = value if what == "keys" else [value]
+            if not isinstance(parts, list) or not all(isinstance(p, str) and p.strip() for p in parts):
+                raise ValueError("Bad request")
+        except (ValueError, KeyError, TypeError) as e:
+            self.send(400, {"error": str(e)})
+            return
+
+        def action():
+            {"message": H.send, "type": H.type_text, "keys": H.press}[what](target, value)
+            self.send(200, {})
+        self.herdr(action)
 
     def page_text(self, pid: str):
         page = next((p for p in P.load() if p["id"] == pid), None)
@@ -178,7 +216,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         m = re.fullmatch(r"/api/cards/(c-[0-9a-f]{8})/answer", self.path)
         seen = re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/seen/(\d{1,20})", self.path)
-        if seen:
+        session = re.fullmatch(r"/api/sessions/([^/]+)/(message|type|keys)", self.path)
+        if session:
+            self.session_input(session[1], session[2])
+        elif seen:
             P.mark_seen(seen[1], seen[2])
             self.send(200, {})
         elif self.path == "/api/quit":
@@ -188,10 +229,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(404, {"error": "Not found"})
         else:
             try:
-                size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size <= 100_000:
-                    raise ValueError("The text is too long.")
-                body = json.loads(self.rfile.read(size))
+                body = self.body()
                 choice, words = body["choice"], body.get("words", "")
                 if not isinstance(choice, str) or not isinstance(words, str):
                     raise ValueError("Bad request")
