@@ -31,7 +31,7 @@ const dot = () => el("span", { className: "dot", role: "img", ariaLabel: "Needs 
 
 function link(s) {
   const state = s.needs && s.status !== "blocked" ? "New response" : STATES[s.status] || s.status;
-  return el("a", { href: `/?${s.id}`, className: s.pane ? "" : "ended", ...(s === open() ? { "aria-current": "page" } : {}),
+  return el("a", { href: `/?${s.id}`, ...(s === open() ? { "aria-current": "page" } : {}),
     onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(s.id); } } },
   el("b", {}, s.needs ? dot() : "", s.title), el("small", {}, `${s.agent} · ${state}`));
 }
@@ -49,7 +49,7 @@ function fold(name, title, isOpen, ...children) {
 const heading = (name, sessions) => el("span", {}, sessions.some((s) => s.needs) ? dot() : "", name);
 
 function drawList() {
-  const all = list.sessions; // sorted by their start, the newest first
+  const all = list.sessions.filter((s) => s.pane); // the running sessions, sorted by their start, the newest first
   const newest = (p) => all.findIndex((s) => s.project === p);
   const order = (a, b) => (newest(a) < 0) - (newest(b) < 0) || newest(a) - newest(b) || a.localeCompare(b);
   const projects = [...new Set([...all.map((s) => s.project), ...list.tasks.map(([p]) => p)])].filter(Boolean).sort(order);

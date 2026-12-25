@@ -35,7 +35,7 @@ A new session must continue a task without the user explaining it again, in both
 
 The page is a thin layer on the terminals of Herdr. The agents run in Herdr as before, and the page does not change how the terminal works. `lib/herdr.py` is the only file that knows Herdr.
 
-1. The list shows projects, tasks and the sessions of the last 30 days, sorted by their start time, the newest first. A red dot marks a session that waits for an answer or has an unread response. A response is read when the user opens it on the page, or sends the next message in that session.
+1. The list shows projects, tasks and the sessions that run, sorted by their start time, the newest first. An ended session is not in the list, but the address of its responses still opens for 30 days. A red dot marks a session that waits for an answer or has an unread response. A response is read when the user opens it on the page, or sends the next message in that session.
 2. The chat comes from the session history, so there is no second copy of the responses. The history is saved when a turn ends, so the chat does not show a response while the agent still writes it.
 3. `page_hook.py` runs when a session starts and after each turn. It writes the terminal of the session to `cards/terminals.json`. An agent without this hook, such as pi, shows only its terminal screen. A session that an agent starts itself does not take the terminal.
 4. The page reads only the visible part of a terminal. Reading more moves the user's own view of the terminal.
