@@ -1,16 +1,30 @@
 import json
 
 from test_cards import CardBase
-from test_tasks import SID, SID2
+from test_tasks import REPO, SID, SID2
 
 FAKE = """#!/usr/bin/env python3
 import json, os, pathlib, sys
 a, here = sys.argv[1:], pathlib.Path(__file__).parent
+def log():
+    with (here / "log").open("a") as f:
+        f.write(json.dumps(a) + "\\n")
 def fail(code):
     print(json.dumps({"error": {"code": code, "message": code}}))
     sys.exit(1)
 if a[:2] == ["agent", "list"]:
     print(json.dumps({"result": {"agents": json.loads((here / "agents").read_text())}}))
+elif a[:2] == ["workspace", "list"]:
+    print(json.dumps({"result": {"workspaces": [{"label": "other", "workspace_id": "w1"}]}}))
+elif a[1] == "create":
+    log()
+    print(json.dumps({"result": {"root_pane": {"pane_id": "w1:p2"}}}))
+elif a[:2] == ["pane", "run"]:
+    log()
+elif a[:2] == ["agent", "get"] and (here / "broken").exists():
+    fail("agent_not_found")
+elif a[:2] == ["pane", "read"]:
+    print("p: command not found")
 elif a[1] == "process-info":
     print(json.dumps({"result": {"process_info": {"foreground_process_group_id": os.getppid()}}}))
 elif a[2] not in ("w1:p1", "w1:p2"):
@@ -20,8 +34,7 @@ elif a[1] == "read":
 elif a[1] == "prompt" and a[2] == "w1:p2":
     fail("agent_blocked")
 elif a[1] != "get":
-    with (here / "log").open("a") as f:
-        f.write(json.dumps(a) + "\\n")
+    log()
 """
 ASK = "● Bash\n Do you want to proceed?\n ❯ 1. Yes\n   2. No"
 
@@ -32,7 +45,7 @@ class TestSessions(CardBase):
         self.fake = self.home / "herdr"
         self.fake.write_text(FAKE)
         self.fake.chmod(0o755)
-        self.env["HERDR_BIN_PATH"] = str(self.fake)
+        self.env.update(HERDR_BIN_PATH=str(self.fake), HERDR_START_SECONDS="0.5")
         self.agents(("w1:p1", "claude", "idle"))
         self.screen("top" + "\n" * 20 + "end   \n\n")
         self.make_task()
@@ -83,6 +96,10 @@ class TestSessions(CardBase):
                          [("user", "First <b>"), ("agent", "Done."), ("agent", "Also this."), ("user", "/config")])
         self.assertEqual(chat[1]["earlier"], ["Checking."])
 
+    def test_pasted_text(self):
+        self.turn(SID, [(0, "user", '\n<pasted_content id="a8a5">\nMy comments:\n\n> a\nb\n</pasted_content id="a8a5">\n'), (1, "assistant", "OK")])
+        self.assertEqual(self.watch(chat=SID)["chat"]["messages"][0]["text"], "My comments:\n\n> a\nb")
+
     def test_order(self):
         """The newest start is first, and later messages do not change the order."""
         self.agents(("w1:p1", "claude", "idle"), ("w1:p3", "pi", "idle"))
@@ -132,6 +149,26 @@ class TestSessions(CardBase):
         code, body = self.post("w1:p2", "message", text="hi")
         self.assertEqual(code, 409)
         self.assertIn("waits at a question", body["error"])
+
+    def test_start(self):
+        self.assertEqual([a["name"] for a in json.loads(self.http("/api/agents")[1])["agents"]], ["claude", "codex"])
+        body = {"project": "demo", "task": "one", "agent": "codex"}
+        code, text, _ = self.http("/api/sessions", body)
+        self.assertEqual((code, json.loads(text)["pane"]), (200, "w1:p2"))
+        command = f"{REPO}/bin/p task demo one --agent codex"
+        tab, run = self.sent()
+        self.assertEqual(tab, ["tab", "create", "--workspace", "w1", "--label", "one", "--cwd", str(self.task), "--no-focus"])
+        self.assertEqual(run, ["pane", "run", "w1:p2", command])
+        self.agents()  # no session of the project runs, and no workspace has its name
+        self.http("/api/sessions", body)
+        self.assertEqual(self.sent()[2][:4], ["workspace", "create", "--label", "demo"])
+        for bad in ({"task": "two"}, {"project": "../x"}, {"agent": "sh"}, {"agent": 1}):
+            self.assertIn(self.http("/api/sessions", {**body, **bad})[0], (400, 409))
+        self.assertEqual(len(self.sent()), 4)
+        self.assertEqual(self.http("/api/sessions", body, token=False)[0], 403)
+        (self.home / "broken").touch()
+        code, text, _ = self.http("/api/sessions", body)
+        self.assertEqual((code, b"command not found" in text), (409, True))
 
     def test_unfinished_text(self):
         self.screen("❯ old message\n\x1b[0m❯\xa0\x1b[0m\x1b[2mTry \"fix it\"\x1b[0m\n status")

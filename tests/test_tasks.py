@@ -64,6 +64,16 @@ class Base(unittest.TestCase):
 
 
 class TestP(Base):
+    def test_local_config(self):
+        local = self.home / "local.toml"
+        self.env["AGENTIC_CONFIG"] = str(local)
+        local.write_text('[claude]\ncommand = "wrap --x claude"\neffort = "low"\n[pi]\ncommand = "pi --y"\n')
+        self.assertRegex(self.make_task(), r"&& wrap --x claude --model claude-\S+ --effort low --add-dir")
+        self.assertRegex(self.make_task("--agent", "pi"), r"&& pi --y$")
+        self.run_script("bin/p", "task", "demo", "one", "--agent", "none", "--no-open", ok=False)
+        local.write_text("default_agent = 'none'")
+        self.run_script("bin/p", "task", "demo", "one", "--no-open", ok=False)
+
     def test_create_and_open(self):
         out = self.make_task()
         self.assertIn("--model claude-opus-5-6 --effort high", out)

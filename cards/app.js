@@ -10,7 +10,7 @@ let chat = null; // {messages, left_out, version} of the open session
 let screen = null; // {screen, version} of the open terminal
 let openId = idInAddress();
 let view = ""; // "chat" or "terminal" if the user chose one, otherwise the page chooses
-let phone = false; // the page shows how to connect a phone
+let panel = ""; // "phone" or "start" while the page shows how to connect a phone or start a session
 let request = new AbortController();
 let drawnChat = new Map(); // message -> its element, so that an open part or a selection stays when a message is added
 const drafts = new Map(); // the words typed for each session
@@ -30,7 +30,8 @@ function link(s) {
 
 function drawList() {
   const all = list.sessions.filter((s) => s.pane); // the running sessions, sorted by their start, the newest first
-  drawTree("", all, list.tasks, link);
+  drawTree("", all, list.tasks, link, (project, task) => el("button", { type: "button", className: "start", title: "Start a session",
+    ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
   $("questions").hidden = !list.questions;
@@ -44,10 +45,10 @@ function drawList() {
 function drawSession() {
   const s = open();
   const now = shownView(s);
-  document.body.classList.toggle("open", Boolean(openId));
+  document.body.classList.toggle("open", Boolean(openId || panel));
   $("session").hidden = !s;
   $("stage").hidden = Boolean(s);
-  if (phone) return;
+  if (panel) return;
   if (!s) {
     $("stage").replaceChildren(el("p", { className: "empty" }, !list.version ? "" : openId ? "This session is no longer in the list." : "Choose a session from the list."),
       openId ? el("p", { className: "empty" }, el("button", { type: "button", onclick: () => go("") }, "All sessions")) : "");
@@ -64,6 +65,9 @@ function drawSession() {
   $("terminal").hidden = now !== "terminal";
   $("type").hidden = $("wrap-label").hidden = now !== "terminal";
   $("write").hidden = !s.pane;
+  if ($("comments").dataset.session !== s.session) drawComments(s);
+  $("comments").hidden = !commentsOf(s).length;
+  labelSend(s);
   if (now === "chat") drawChat(s);
 }
 
@@ -76,6 +80,21 @@ function response(m) {
   return el("article", { className: "card" }, el("p", { className: "meta" }, el("span", {}, time(m.ts)), copyAll),
     m.earlier.length ? el("details", {}, el("summary", {}, `${m.earlier.length} earlier message${m.earlier.length === 1 ? "" : "s"} of this turn`),
       ...m.earlier.map((t) => markdown(t).body)) : "", markdown(m.text).body);
+}
+
+/** Gives the box these children, and leaves the ones that it has in their place. Moving one would remove the user's text selection. */
+function update(box, parts) {
+  for (const old of [...box.children]) {
+    if (parts.includes(old)) continue;
+    const same = parts.findIndex((p) => !p.isConnected && p.outerHTML === old.outerHTML);
+    if (same < 0) old.remove();
+    else parts[same] = old;
+  }
+  let at = box.firstChild;
+  for (const p of parts) {
+    if (p === at) at = at.nextSibling;
+    else box.insertBefore(p, at);
+  }
 }
 
 function drawChat(s) {
@@ -101,7 +120,7 @@ function drawChat(s) {
     s.status === "working" ? el("p", { className: "note" }, "The agent works. Its response appears here when it is finished.") : "",
     s.status === "blocked" ? el("p", { className: "note waiting" }, "The agent waits for you. Open the terminal view to answer.") : ""];
   const changed = [...drawnChat.keys()].at(-1) !== [...old.keys()].at(-1);
-  box.replaceChildren(...parts.filter(Boolean));
+  update(box, parts.filter(Boolean));
   if (first || (changed && atEnd)) { // show a new response from its start
     const newest = [...drawnChat.values()].at(-1);
     if (last?.role === "agent") box.scrollTop = newest.offsetTop - box.offsetTop - 8;
@@ -142,13 +161,13 @@ function go(id, keep = false) {
   drafts.set(openId, $("message").value);
   openId = id;
   view = "";
-  phone = false;
+  panel = "";
   chat = screen = null;
   drawnChat = new Map();
   $("message").value = drafts.get(id) || "";
   $("chat").replaceChildren();
   $("screen").textContent = "";
-  $("notice").hidden = true;
+  $("notice").hidden = $("comment").hidden = true;
   if (!keep) history.pushState(null, "", id ? `/?${id}` : "/");
   drawList();
   drawSession();
@@ -161,6 +180,84 @@ function choose(name) {
   screen = null;
   drawSession();
   request.abort();
+}
+
+// ---------------------------------------------------------------- comments on parts of a response
+
+const commentsKey = (s) => `comments:${s.session}`;
+/** The comments that are not sent: [{quote, text}]. The browser keeps them when the page is closed. */
+const commentsOf = (s) => (s?.pane && s.session && shownView(s) === "chat" ? JSON.parse(localStorage.getItem(commentsKey(s)) || "[]") : []);
+
+function saveComments(s, comments) {
+  if (comments.length) localStorage.setItem(commentsKey(s), JSON.stringify(comments));
+  else localStorage.removeItem(commentsKey(s));
+}
+
+function labelSend(s) {
+  const n = commentsOf(s).length;
+  $("send").textContent = n ? `Send ${n} comment${n === 1 ? "" : "s"}` : "Send";
+}
+
+function drawComments(s) {
+  const change = (i, action) => {
+    const all = commentsOf(s);
+    action(all, i);
+    saveComments(s, all);
+  };
+  const all = commentsOf(s);
+  $("comments").dataset.session = shownView(s) === "chat" ? s.session : ""; // the terminal view shows no comments, so draw them again later
+  $("comments").replaceChildren(...all.map((c, i) => el("div", { className: "comment" },
+    el("blockquote", {}, c.quote),
+    el("button", { type: "button", ariaLabel: `Remove comment ${i + 1}`, onclick: () => { change(i, (a) => a.splice(i, 1)); drawComments(s); drawSession(); } }, "Remove"),
+    el("textarea", { rows: 1, value: c.text, placeholder: "Your comment", ariaLabel: `Comment ${i + 1}`, onkeydown: sendKey,
+      oninput: (e) => change(i, (a) => { a[i].text = e.target.value; }) }))));
+}
+
+/** The selected text, if it starts in a response. */
+function selectedText() {
+  const selection = getSelection();
+  const start = selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).startContainer : null;
+  const s = open();
+  return start && s?.pane && (start.closest ? start : start.parentElement).closest("#chat .card .body") ? selection.toString().trim() : "";
+}
+
+let quote = "";
+let hideTimer = 0;
+document.addEventListener("selectionchange", () => {
+  clearTimeout(hideTimer);
+  const text = selectedText();
+  if (!text) { // a phone removes the selection before the button gets the tap
+    hideTimer = setTimeout(() => { $("comment").hidden = true; }, 300);
+    return;
+  }
+  quote = text;
+  const button = $("comment");
+  button.hidden = false;
+  const box = getSelection().getRangeAt(0).getBoundingClientRect();
+  const area = $("chat").getBoundingClientRect(); // a phone shows the button in a fixed place, so these values are not used there
+  button.style.left = `${Math.max(area.left, Math.min(box.left, area.right - button.offsetWidth - 16))}px`;
+  button.style.top = `${Math.max(area.top, Math.min(box.bottom + 6, area.bottom - button.offsetHeight - 6))}px`;
+});
+
+function addComment() {
+  const s = open();
+  $("comment").hidden = true;
+  if (!s || !quote) return;
+  saveComments(s, [...commentsOf(s), { quote, text: "" }]);
+  quote = "";
+  getSelection().removeAllRanges();
+  drawComments(s);
+  drawSession();
+  const fields = $("comments").querySelectorAll("textarea");
+  fields[fields.length - 1].focus();
+}
+
+/** One message with every comment under its text, and then the words of the message field. */
+function withComments(comments, text) {
+  if (!comments.length) return text;
+  const short = (q) => (q.length > 700 ? `${q.slice(0, 400)} […] ${q.slice(-250)}` : q).replace(/\n{2,}/g, "\n").replace(/^/gm, "> ");
+  const parts = comments.map((c, i) => `${i + 1}. About this text:\n${short(c.quote)}\n${c.text.trim()}`);
+  return ["My comments on your response:", ...parts, text.trim()].filter(Boolean).join("\n\n");
 }
 
 // ---------------------------------------------------------------- input
@@ -185,9 +282,16 @@ async function act(what, body) {
 
 async function send(what, force = false) {
   const s = open();
-  const text = $("message").value;
+  const comments = commentsOf(s);
+  const text = withComments(comments, $("message").value);
   $("notice").hidden = true;
   if (!s || !text.trim()) return;
+  const empty = comments.findIndex((c) => !c.text.trim());
+  if (empty >= 0) {
+    say("Write something in every comment, or remove the comment.", 5000);
+    $("comments").querySelectorAll("textarea")[empty].focus();
+    return;
+  }
   const answer = await act(what, { text, force });
   if (!answer) return;
   if (answer.unfinished) {
@@ -198,18 +302,59 @@ async function send(what, force = false) {
     $("notice").hidden = false;
     return;
   }
+  if (comments.length) saveComments(s, commentsOf(s).slice(comments.length));
   if (what === "message") sent.set(s.pane, [...(sent.get(s.pane) || []), { text, at: answer.at }]);
   if (open()?.pane === s.pane) $("message").value = "";
   else drafts.delete(s.id);
+  delete $("comments").dataset.session;
   drawSession();
   if (!$("chat").hidden) $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+const sendKey = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); send("message"); } };
+
+// ---------------------------------------------------------------- starting a session
+
+async function startForm(project, task) {
+  go("");
+  panel = "start";
+  document.body.classList.add("open");
+  const r = await api("/api/agents");
+  const { agents = [], error } = await r.json();
+  if (panel !== "start") return;
+  const problem = el("pre", { className: "warn", role: "alert", hidden: !error }, error || "");
+  const buttons = agents.map((a) => el("button", { type: "button", className: "agent", onclick: () => start(a) }, el("b", {}, a.title), el("small", {}, a.detail)));
+  const cancel = el("button", { type: "button", onclick: () => go("") }, "Cancel");
+  const card = el("div", { className: "card" }, el("h1", {}, "Start a session"), el("p", {}, `${project} / ${task}`), ...buttons, problem, cancel);
+  $("stage").replaceChildren(card);
+
+  async function start(agent) {
+    buttons.forEach((b) => { b.disabled = true; });
+    problem.hidden = true;
+    say(`Starting ${agent.title}…`);
+    let answer;
+    try {
+      const r = await api("/api/sessions", { method: "POST", body: JSON.stringify({ project, task, agent: agent.name }) });
+      answer = await r.json();
+    } catch {
+      answer = { error: "The page server did not answer. Look at the list before you try again." };
+    }
+    say("");
+    if (answer.list) list = answer.list;
+    if (!card.isConnected) drawList(); // the user opened something else
+    else if (answer.error) {
+      problem.textContent = answer.error;
+      problem.hidden = false;
+      buttons.forEach((b) => { b.disabled = false; });
+    } else go(answer.pane);
+  }
 }
 
 // ---------------------------------------------------------------- a phone
 
 async function connectPhone() {
   go("");
-  phone = true;
+  panel = "phone";
   const { hosts } = await (await api("/api/hosts")).json();
   const names = hosts.filter((h) => /[a-z].*\./i.test(h)); // a phone knows the full name
   if (!names.length) {
@@ -285,7 +430,9 @@ $("keys").append(...KEYS.map(([label, key = label]) =>
   el("button", { type: "button", onclick: () => act("keys", { keys: [key], screen: screen?.screen || "" }) }, label)));
 $("send").onclick = () => send("message");
 $("type").onclick = () => send("type");
-$("message").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); send("message"); } };
+$("message").onkeydown = sendKey;
+$("comment").onpointerdown = (e) => e.preventDefault(); // keep the selection
+$("comment").onclick = addComment;
 $("wrap").checked = matchMedia("(max-width: 860px)").matches;
 $("wrap").onchange = () => { drawScreen(); $("screen").scrollTop = $("screen").scrollHeight; };
 $("to-chat").onclick = () => choose("chat");

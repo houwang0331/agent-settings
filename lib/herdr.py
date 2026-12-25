@@ -1,6 +1,6 @@
-"""The only file that knows Herdr: list agent sessions, read a screen, send a message, type text, press keys.
+"""The only file that knows Herdr: list agent sessions, read a screen, send text, press keys, start a session.
 
-To use another terminal program, such as tmux, write these five functions again. Standard library only.
+To use another terminal program, such as tmux, write the functions of this file again. Standard library only.
 """
 from __future__ import annotations
 
@@ -8,11 +8,14 @@ import json
 import os
 import re
 import subprocess
+import time
 from datetime import datetime, timezone
 from functools import lru_cache
 
 TARGET = re.compile(r"w[0-9A-Za-z]+:p[0-9A-Za-z]+\Z")
 KEYS = {*"123456789", "up", "down", "left", "right", "enter", "esc", "tab", "shift+tab", "space", "backspace", "ctrl+c"}
+
+START_SECONDS = float(os.environ.get("HERDR_START_SECONDS", "15"))
 
 
 class Problem(Exception):
@@ -54,6 +57,28 @@ def sessions() -> list[dict]:
     agents = json.loads(_run("agent", "list"))["result"]["agents"]
     return [{"id": a["pane_id"], "agent": a.get("agent", ""), "status": a.get("agent_status", "unknown"),
              "title": a.get("terminal_title_stripped", ""), "cwd": a.get("foreground_cwd") or a.get("cwd", "")} for a in agents]
+
+
+def start(folder: str, title: str, group: str, near: str, command: str) -> str:
+    """Run a command that starts an agent in a new tab, and return its terminal ID. The user's own view does not change.
+
+    The tab goes to the workspace of the terminal `near`, or to the workspace with the name `group`, which is created if needed.
+    """
+    names = {w["label"]: w["workspace_id"] for w in json.loads(_run("workspace", "list"))["result"]["workspaces"]}
+    workspace = near.partition(":")[0] or names.get(group, "")
+    where = ["tab", "create", "--workspace", workspace, "--label", title] if workspace else ["workspace", "create", "--label", group]
+    pane = json.loads(_run(*where, "--cwd", folder, "--no-focus"))["result"]["root_pane"]["pane_id"]
+    _run("pane", "run", pane, command)
+    end = time.time() + START_SECONDS
+    while time.time() < end:
+        time.sleep(0.3)
+        try:
+            return _agent(pane)
+        except Problem as e:
+            if "not_found" not in e.code:
+                raise
+    text = [line for line in _run("pane", "read", pane, "--source", "visible").splitlines() if line.strip()]
+    raise Problem("The agent did not start. The new terminal shows:\n" + "\n".join(text[-8:]))
 
 
 def started(pane: str) -> str:

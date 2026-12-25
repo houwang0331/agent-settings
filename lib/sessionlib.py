@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import threading
 import time
 from pathlib import Path
@@ -53,7 +54,7 @@ def link(pane: str, session: str, tool: str) -> None:
 
 def user_text(event: dict) -> str:
     """What the user typed. A command such as /config is saved with tags around its parts."""
-    text = event["input"].get("text", "")
+    text = re.sub(r'\s*</?pasted_content id="[^"]*">\n?', "", event["input"].get("text", ""))  # marks that Claude Code adds to pasted text
     name = re.search(r"<command-name>/?(.*?)</command-name>", text, re.S)
     if name:
         args = re.search(r"<command-args>(.*?)</command-args>", text, re.S)
@@ -210,6 +211,26 @@ def listing() -> dict:
     # The newest first. The ID keeps the order the same at each call when two times are equal.
     sessions.sort(key=lambda s: (T.ts_key(s["start"]), s["id"]), reverse=True)
     return {"sessions": sessions, "tasks": all_tasks(), "problem": problem}
+
+
+# --------------------------------------------------------------------------- starting a session
+
+
+def agents() -> list[dict]:
+    """The agents that the user can start, the default agent first"""
+    return [{"name": n, "title": o.get("title") or AGENTS.get(n, n), "detail": ", ".join(str(o[k]) for k in ("model", "effort") if o.get(k))}
+            for n, o in T.agents().items()]
+
+
+def start(project: str, task: str, agent: str) -> str:
+    """Start an agent in a task, as `p task` does in the terminal. Returns the terminal ID."""
+    if [project, task] not in all_tasks():
+        raise H.Problem("This task does not exist.")
+    if agent not in T.agents():
+        raise H.Problem("This agent is not in the configuration.")
+    near = next((s["pane"] for s in listing()["sessions"] if s["pane"] and s["project"] == project), "")
+    command = shlex.join([str(T.REPO / "bin" / "p"), "task", project, task, "--agent", agent])
+    return H.start(str(T.PROJECTS / project / "tasks" / task), task, project, near, command)
 
 
 # --------------------------------------------------------------------------- input from the page

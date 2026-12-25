@@ -10,7 +10,6 @@ import argparse
 import os
 import shlex
 import sys
-import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
@@ -105,12 +104,17 @@ def add_session(project: Path, task: Path, sid: str) -> None:
 
 
 def agent_command(project: Path, task: Path, agent: str | None) -> list[str]:
-    config = tomllib.loads(T.read(T.REPO / "config.toml"))
-    agent = agent or config.get("default_agent", "claude")
-    if agent not in ("claude", "codex"):
-        raise SystemExit(f"config.toml: default_agent '{agent}' must be 'claude' or 'codex'")
-    opts = config.get(agent, {})
-    cmd = [agent]
+    try:
+        agents = T.agents()
+    except ValueError as e:
+        raise SystemExit(f"The configuration has an error: {e}")
+    agent = agent or next(iter(agents))
+    if agent not in agents:
+        raise SystemExit(f"No agent '{agent}' in config.toml. It has: {', '.join(agents)}")
+    opts = agents[agent]
+    cmd = shlex.split(opts.get("command", agent))
+    if agent not in ("claude", "codex"):  # the options below are known only for these two
+        return cmd
     if opts.get("model"):
         cmd += ["--model", opts["model"]]
     if opts.get("effort"):
@@ -140,6 +144,7 @@ def main() -> None:
     g = s.add_mutually_exclusive_group()
     g.add_argument("--claude", dest="agent", action="store_const", const="claude")
     g.add_argument("--codex", dest="agent", action="store_const", const="codex")
+    g.add_argument("--agent", metavar="NAME", help="an agent from config.toml")
     s.add_argument("--no-open", action="store_true", help="print the agent command and do not run it")
     a = ap.parse_args()
 

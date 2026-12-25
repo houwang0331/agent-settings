@@ -89,8 +89,8 @@ function fold(name, title, isOpen, ...children) {
 }
 
 /** Draws items under their project and task. The items are sorted, and a project or task has the place of its first item.
- *  In a task, items with the highest "first" come before the others. A closed project shows a dot if one of its links has a dot. */
-function drawTree(name, items, tasks, link) {
+ *  `button` makes a button for a task. In a task, items with the highest "first" come before the others. A closed project shows a dot if one of its links has a dot. */
+function drawTree(name, items, tasks, link, button = () => "") {
   const unique = (list) => [...new Set(list)].filter(Boolean);
   const part = (title, ...children) => fold(name + title, el("span", {}, title), true, ...children);
   const fresh = el("div", {});
@@ -98,7 +98,7 @@ function drawTree(name, items, tasks, link) {
     const mine = items.filter((x) => x.project === p);
     const names = unique([...mine.map((x) => x.task), ...tasks.filter(([project]) => project === p).map(([, task]) => task)]);
     fresh.append(part(p, ...mine.filter((x) => !x.task).map(link),
-      ...names.flatMap((t) => [el("h3", {}, t), ...mine.filter((x) => x.task === t).sort((a, b) => (b.first || 0) - (a.first || 0)).map(link)])));
+      ...names.flatMap((t) => [el("h3", {}, el("span", {}, t), button(p, t)), ...mine.filter((x) => x.task === t).sort((a, b) => (b.first || 0) - (a.first || 0)).map(link)])));
   }
   const other = items.filter((x) => !x.project);
   if (other.length) fresh.append(part("Other", ...other.map(link)));

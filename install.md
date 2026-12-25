@@ -25,7 +25,7 @@ p task anki-make fix-export --codex                   # open the same task in Co
 p task anki-make new-task --session 05aa6518          # start a task from an earlier session
 ```
 
-`config.toml` sets the default agent, model and effort.
+`config.toml` sets the default agent, and the command, model and effort of each agent. To change a value on one machine only, for example to start a wrapper, write it in `config.local.toml`. Git ignores that file. `p task` and the "+" button on the page use both files.
 
 | Claude Code | Codex | What it does |
 |---|---|---|

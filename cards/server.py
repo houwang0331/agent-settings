@@ -138,6 +138,11 @@ class Handler(BaseHTTPRequestHandler):
             self.page_text(m[1])
         elif url.path == "/api/watch":
             self.watch({k: v[0] for k, v in query.items()})
+        elif url.path == "/api/agents":
+            try:
+                self.send(200, {"agents": S.agents()})
+            except ValueError as e:
+                self.send(409, {"error": f"The configuration has an error: {e}"})
         elif url.path == "/api/hosts":
             self.send(200, {"hosts": sorted(C.hosts() - {"127.0.0.1", "localhost"})})
         else:
@@ -176,6 +181,21 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 left = S.send(pane, value, body.get("force") is True)
             self.send(200, {"unfinished": left, "at": T.now()})
+        self.herdr(action)
+
+    def start_session(self):
+        try:
+            body = self.body()
+            names = [body[k] for k in ("project", "task", "agent")]
+            if not all(isinstance(n, str) for n in names):
+                raise ValueError("Bad request")
+        except (ValueError, KeyError, TypeError) as e:
+            self.send(400, {"error": str(e)})
+            return
+
+        def action():
+            pane = S.start(*names)
+            self.send(200, {"pane": pane, "list": session_list()})
         self.herdr(action)
 
     def chat_seen(self, sid: str):
@@ -278,6 +298,8 @@ class Handler(BaseHTTPRequestHandler):
             self.terminal_input(terminal[1], terminal[2])
         elif read:
             self.chat_seen(read[1])
+        elif self.path == "/api/sessions":
+            self.start_session()
         elif seen:
             P.mark_seen(seen[1], seen[2])
             self.send(200, {})
