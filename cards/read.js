@@ -1,28 +1,21 @@
 "use strict";
 // The reading page: a list of Markdown files, and the text of one of them.
 
-let pages = [];
+let pages = []; // the last changed first
+let tasks = [];
 let version = "";
 const idOf = () => (location.pathname.startsWith("/p-") ? location.pathname.slice(1) : "");
 let openId = idOf();
 let drawn = ""; // id and stamp of the text on the screen
 let last = 0; // the newest request for a text; an older answer is ignored
 
-function when(iso) {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
-}
+const link = (p) => row(`/${p.id}`, p.id === openId, () => go(p.id),
+  el("b", {}, p.unread ? dot("New or changed") : "", p.title), el("small", {}, [time(p.at), p.folder].filter(Boolean).join(" · ")));
 
 function drawList() {
-  $("list").replaceChildren(...pages.map((p) =>
-    el("li", {}, el("a", {
-      href: `/${p.id}`, className: `${p.unread ? "unread" : ""} ${p.stamp ? "" : "gone"}`,
-      ...(p.id === openId ? { "aria-current": "page" } : {}),
-      onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(p.id); } },
-    }, el("b", {}, p.title), el("small", {}, `${p.place} · ${when(p.at)}`)))));
+  drawTree("files:", pages, tasks, link);
   const unread = pages.filter((p) => p.unread).length;
-  document.title = `${unread ? `(${unread}) ` : ""}${pages.find((p) => p.id === openId)?.title || "Reading"}`;
+  document.title = `${unread ? `(${unread}) ` : ""}${pages.find((p) => p.id === openId)?.title || "Files"}`;
 }
 
 function go(id, keep = false) {
@@ -61,8 +54,8 @@ async function show() {
   const all = el("button", { type: "button", onclick: () => copy(page.text, all) }, "Copy Markdown");
   $("stage").replaceChildren(el("article", { className: "card" },
     el("p", { className: "meta" }, el("span", { className: "kind" }, "File"),
-      el("span", {}, page.place), el("span", {}, page.agent), el("span", {}, when(page.at)), all),
-    page.path ? el("p", { className: "from" }, page.path) : "",
+      el("span", {}, [page.project, page.task].filter(Boolean).join(" / ") || "Other"), el("span", {}, time(page.at)), all),
+    el("p", { className: "from" }, page.path),
     body));
   $("toc").hidden = headings.length < 3;
   $("toc").replaceChildren(...headings.map((h) =>
@@ -88,13 +81,14 @@ async function listen() {
       lost = false;
       if (news.version !== version) {
         pages = news.pages;
+        tasks = news.tasks;
         $("questions").hidden = !news.questions;
         $("questions").textContent = `${news.questions} question${news.questions === 1 ? "" : "s"}`;
         await show();
         version = news.version;
       }
     } catch {
-      if (!lost) say("The page server is not running. It starts again with the next page.");
+      if (!lost) say("The page server is not running. It starts again when an agent finishes a turn.");
       lost = true;
       await new Promise((r) => setTimeout(r, 1500));
     }

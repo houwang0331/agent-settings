@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 
 from test_cards import CardBase
@@ -51,6 +52,26 @@ class TestPages(CardBase):
         self.assertEqual(json.loads(self.http(f"/api/pages/{page['id']}")[1])["text"], "# Second")
         old.unlink()
         self.assertEqual(self.http(f"/api/pages/{page['id']}")[0], 404)
+
+    def test_task_files(self):
+        self.make_task()
+        tree, report = self.home / "wt/code", self.task / "outputs/deep/report.md"
+        for f in (tree / "DESIGN.md", report, self.task / "outputs/.hidden/x.md", self.task / "outputs/data.json", self.home / "loose.md"):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("# Text")
+        (self.task / "worktrees.txt").write_text(f"{tree}\n")
+        self.stop("Done.", self.wrote(tree / "DESIGN.md"))
+        self.stop("Done.", self.wrote(self.home / "loose.md"))
+        os.utime(report, (4e9, 4e9))
+        d = json.loads(self.http("/api/pages")[1])
+        files = {p["title"]: (p["project"], p["task"], p["folder"], p["first"], p["unread"]) for p in d["pages"]}
+        self.assertEqual(files, {"report.md": ("demo", "one", "outputs/deep", 0, False), "TASK.md": ("demo", "one", "", 2, False),
+                                 "RULES.md": ("demo", "one", "", 1, False), "DESIGN.md": ("demo", "one", "~/wt/code", 0, True),
+                                 "loose.md": ("", "", "~", 0, True)})
+        self.assertEqual((d["pages"][0]["title"], d["tasks"]), ("report.md", [["demo", "one"]]))
+        self.assertEqual(json.loads(self.http(f"/api/pages/{d['pages'][0]['id']}")[1])["text"], "# Text")
+        self.stop("Changed.", self.wrote(report))  # the file is listed once when an agent also writes it
+        self.assertEqual(len(self.pages()), 5)
 
     def test_codex_patch(self):
         (self.home / "plan.md").write_text("x")

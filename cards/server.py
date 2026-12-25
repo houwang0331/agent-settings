@@ -58,7 +58,7 @@ def snapshot() -> dict:
 
 
 def page_list() -> dict:
-    return with_version({"pages": [P.view(p) for p in P.load()], "questions": len(C.open_cards())})
+    return with_version({**P.listing(), "questions": len(C.open_cards())})
 
 
 def session_list() -> dict:
@@ -133,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/cards":
             self.changes(snapshot, version)
         elif url.path == "/api/pages":
-            self.changes(page_list, version)
+            self.changes(page_list, version, 1)
         elif m := re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})", url.path):
             self.page_text(m[1])
         elif url.path == "/api/watch":
@@ -190,17 +190,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send(200, {})
 
     def page_text(self, pid: str):
-        page = next((p for p in P.load() if p["id"] == pid), None)
-        now = P.view(page) if page else {}
+        page = P.find(pid)
+        now = P.view(page, S.worktree_places()) if page else {}
         text = P.text_of(page) if page else None
         if not page:
-            self.send(404, {"error": "This page is no longer in the list. The 100 newest pages are kept."})
+            self.send(404, {"error": "This file is no longer in the list. The 100 newest files outside tasks are kept."})
         elif text is None:
             self.send(404, {"error": f"The file does not exist any more: {page['path']}"})
         else:
             self.send(200, {**now, "text": text})
 
-    def changes(self, make, version: str):
+    def changes(self, make, version: str, pause=0.25):
         """Answer when the cards or pages differ from what the browser has, or after HOLD seconds."""
         with state_lock:
             state["active"] += 1
@@ -208,7 +208,7 @@ class Handler(BaseHTTPRequestHandler):
             end = time.time() + HOLD
             now = make()
             while now["version"] == version and time.time() < end and not self.page_left():
-                time.sleep(0.25)
+                time.sleep(pause)
                 now = make()
             self.send(200, now)
         except (BrokenPipeError, ConnectionResetError):

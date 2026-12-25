@@ -19,54 +19,18 @@ const sent = new Map(); // messages that are sent, but not in the history yet, f
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const open = () => list.sessions.find((s) => s.id === openId || (s.pane && s.pane === openId)); // the ID changes when a new session answers first
 const shownView = (s) => (!s?.pane ? "chat" : !s.session ? "terminal" : view || (s.status === "blocked" ? "terminal" : "chat"));
-const time = (iso) => {
-  const d = new Date(iso);
-  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
-};
 
 // ---------------------------------------------------------------- the list
 
-const dot = () => el("span", { className: "dot", role: "img", ariaLabel: "Needs you", title: "Needs you" });
-
 function link(s) {
   const state = s.needs && s.status !== "blocked" ? "New response" : STATES[s.status] || s.status;
-  return el("a", { href: `/?${s.id}`, ...(s === open() ? { "aria-current": "page" } : {}),
-    onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(s.id); } } },
-  el("b", {}, s.needs ? dot() : "", s.title), el("small", {}, `${s.agent} · ${state}`));
+  return row(`/?${s.id}`, s === open(), () => go(s.id),
+    el("b", {}, s.needs ? dot("Needs you") : "", s.title), el("small", {}, `${s.agent} · ${state}`));
 }
-
-/** A part that the user can open and close. The page remembers the choice. */
-function fold(name, title, isOpen, ...children) {
-  const key = `fold:${name}`;
-  const saved = localStorage.getItem(key);
-  const box = el("details", { open: saved === null ? isOpen : saved === "1" }, el("summary", {}, title), ...children);
-  box.addEventListener("toggle", () => localStorage.setItem(key, box.open ? "1" : "0"));
-  return box;
-}
-
-/** The title of a project. It has the dot of its sessions while the project is closed. */
-const heading = (name, sessions) => el("span", {}, sessions.some((s) => s.needs) ? dot() : "", name);
 
 function drawList() {
   const all = list.sessions.filter((s) => s.pane); // the running sessions, sorted by their start, the newest first
-  const newest = (p) => all.findIndex((s) => s.project === p);
-  const order = (a, b) => (newest(a) < 0) - (newest(b) < 0) || newest(a) - newest(b) || a.localeCompare(b);
-  const projects = [...new Set([...all.map((s) => s.project), ...list.tasks.map(([p]) => p)])].filter(Boolean).sort(order);
-  const other = all.filter((s) => !s.project);
-  const fresh = el("div", {},
-    ...projects.map((p) => {
-      const mine = all.filter((s) => s.project === p);
-      const tasks = [...new Set([...mine.map((s) => s.task), ...list.tasks.filter(([x]) => x === p).map(([, t]) => t)])].filter(Boolean);
-      return fold(p, heading(p, mine), true, ...mine.filter((s) => !s.task).map(link),
-        ...tasks.flatMap((t) => [el("h3", {}, t), ...mine.filter((s) => s.task === t).map(link)]));
-    }),
-    other.length ? fold("other", heading("Other", other), true, ...other.map(link)) : "");
-  if (fresh.innerHTML !== $("list").innerHTML) { // change the page only if something looks different
-    const top = $("side").scrollTop;
-    $("list").replaceChildren(...fresh.childNodes);
-    $("side").scrollTop = top;
-  }
+  drawTree("", all, list.tasks, link);
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
   $("questions").hidden = !list.questions;

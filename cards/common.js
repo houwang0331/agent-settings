@@ -1,5 +1,5 @@
 "use strict";
-// Shared by the reading page and the card page: the key, requests, and Markdown.
+// Shared by the pages: the key, requests, the list of projects and tasks, and Markdown.
 
 const $ = (id) => document.getElementById(id);
 const KEY = "card-token";
@@ -63,6 +63,53 @@ async function copy(text, button) {
   }
   button.textContent = ok ? "Copied" : "Not copied";
   setTimeout(() => { button.textContent = label; }, 1500);
+}
+
+// ---------------------------------------------------------------- the list of projects and tasks
+
+function time(iso) {
+  const d = new Date(iso);
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
+}
+
+const dot = (label) => el("span", { className: "dot", role: "img", ariaLabel: label, title: label });
+
+/** A link in the list. A normal click stays on this page. */
+const row = (href, isOpen, action, ...children) => el("a", { href, ...(isOpen ? { "aria-current": "page" } : {}),
+  onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); action(); } } }, ...children);
+
+/** A part that the user can open and close. The page remembers the choice. */
+function fold(name, title, isOpen, ...children) {
+  const key = `fold:${name}`;
+  const saved = localStorage.getItem(key);
+  const box = el("details", { open: saved === null ? isOpen : saved === "1" }, el("summary", {}, title), ...children);
+  box.addEventListener("toggle", () => localStorage.setItem(key, box.open ? "1" : "0"));
+  return box;
+}
+
+/** Draws items under their project and task. The items are sorted, and a project or task has the place of its first item.
+ *  In a task, items with the highest "first" come before the others. A closed project shows a dot if one of its links has a dot. */
+function drawTree(name, items, tasks, link) {
+  const unique = (list) => [...new Set(list)].filter(Boolean);
+  const part = (title, ...children) => fold(name + title, el("span", {}, title), true, ...children);
+  const fresh = el("div", {});
+  for (const p of unique([...items.map((x) => x.project), ...tasks.map(([project]) => project)])) {
+    const mine = items.filter((x) => x.project === p);
+    const names = unique([...mine.map((x) => x.task), ...tasks.filter(([project]) => project === p).map(([, task]) => task)]);
+    fresh.append(part(p, ...mine.filter((x) => !x.task).map(link),
+      ...names.flatMap((t) => [el("h3", {}, t), ...mine.filter((x) => x.task === t).sort((a, b) => (b.first || 0) - (a.first || 0)).map(link)])));
+  }
+  const other = items.filter((x) => !x.project);
+  if (other.length) fresh.append(part("Other", ...other.map(link)));
+  for (const box of fresh.children) {
+    const first = box.querySelector("a .dot");
+    if (first) box.querySelector("summary span").prepend(dot(first.title));
+  }
+  if (fresh.innerHTML === $("list").innerHTML) return; // change the page only if something looks different
+  const top = $("side").scrollTop;
+  $("list").replaceChildren(...fresh.childNodes);
+  $("side").scrollTop = top;
 }
 
 // ---------------------------------------------------------------- Markdown

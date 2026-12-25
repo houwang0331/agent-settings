@@ -154,20 +154,25 @@ def mark_seen(sid: str, ts: str) -> None:
 # --------------------------------------------------------------------------- the list
 
 
-def _worktrees() -> list[tuple[Path, Path, Path]]:
+def worktree_places() -> list[tuple[Path, Path, Path]]:
     """(worktree, project, task)"""
     return [(Path(line.strip()), f.parents[2], f.parent) for f in T.PROJECTS.glob("*/tasks/*/worktrees.txt")
             for line in T.read(f).splitlines() if line.strip()]
 
 
 def place(cwd: str, worktrees) -> tuple[str, str]:
-    """(project, task) of a folder. The worktree of a task belongs to the task."""
+    """(project, task) of a folder or a file. The worktree of a task belongs to the task."""
     project, task = T.locate(cwd) if cwd else (None, None)
     if not project:
         for tree, p, t in worktrees:
             if Path(cwd) == tree or tree in Path(cwd).parents:
                 project, task = p, t
     return (project.name if project else ""), (task.name if task else "")
+
+
+def all_tasks() -> list[list[str]]:
+    """[project, task] of every task"""
+    return sorted([f.parents[2].name, f.parent.name] for f in T.PROJECTS.glob("*/tasks/*/TASK.md"))
 
 
 def listing() -> dict:
@@ -177,7 +182,7 @@ def listing() -> dict:
         live = H.sessions()
     except H.Problem as e:
         problem = str(e)
-    terminals, old, read, worktrees = _load(TERMINALS), recent(), seen(), _worktrees()
+    terminals, old, read, worktrees = _load(TERMINALS), recent(), seen(), worktree_places()
     names, running = codex_titles(), {}
     for a in live:
         sid, linked = terminals.get(a["id"], {}).get(a["agent"], ("", ""))
@@ -204,8 +209,7 @@ def listing() -> dict:
             "needs": bool(a) and (status == "blocked" or (unread and status != "working"))})
     # The newest first. The ID keeps the order the same at each call when two times are equal.
     sessions.sort(key=lambda s: (T.ts_key(s["start"]), s["id"]), reverse=True)
-    tasks = sorted([f.parents[2].name, f.parent.name] for f in T.PROJECTS.glob("*/tasks/*/TASK.md"))
-    return {"sessions": sessions, "tasks": tasks, "problem": problem}
+    return {"sessions": sessions, "tasks": all_tasks(), "problem": problem}
 
 
 # --------------------------------------------------------------------------- input from the page

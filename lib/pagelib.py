@@ -1,5 +1,7 @@
 """Pages: Markdown files that the user reads in the browser. Standard library only.
 
+The list has the files that agents wrote, and the records and outputs of every task.
+
 <data>/cards/pages/
   index.json    one record per file, newest first; there is no copy, because the page shows the file itself
 """
@@ -11,9 +13,11 @@ import math
 import re
 import sys
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cardlib as C
+import sessionlib
 import tasklib as T
 
 sys.path.insert(0, str(T.REPO / "session-history"))
@@ -26,6 +30,7 @@ KEEP = 100  # older records are removed; the files stay
 FILE_BYTES = 2_000_000
 LONG_ROWS, LONG_CODE, COLUMNS = 40, 10, 100  # a long reply: rows in a terminal, or lines in one code block
 MARKDOWN = (".md", ".markdown")
+RECORDS = ("TASK.md", "RULES.md")  # these come first in a task
 CODE_BLOCK = re.compile(r"^\s*```[^\n]*\n(.*?)^\s*```", re.S | re.M)
 FILE_NAME = re.compile(r"(?:~|\.{1,2})?/?[^\s`'\"<>()\[\]{}|;:,*=，。；：（）“”、]+\.(?:md|markdown)\b", re.I)
 
@@ -85,10 +90,52 @@ def stamp(page: dict) -> str:
         return ""
 
 
-def view(page: dict) -> dict:
+def task_files() -> list[dict]:
+    """The records and the Markdown files in outputs/ of every task. They need no entry in the index."""
+    out = []
+    for task in T.PROJECTS.glob("*/tasks/*/TASK.md"):
+        outputs = task.parent / "outputs"
+        files = [task.parent / n for n in RECORDS] + [f for f in outputs.rglob("*") if f.suffix.lower() in MARKDOWN
+                                                      and not any(p.startswith(".") for p in f.relative_to(outputs).parts)]
+        out += [{"id": make_id("file", str(f.resolve())), "title": f.name, "path": str(f.resolve())} for f in files if f.is_file()]
+    return out
+
+
+def find(pid: str) -> dict | None:
+    return next((r for r in [*load(), *task_files()] if r["id"] == pid), None)
+
+
+def place_of(page: dict, worktrees) -> tuple[str, str]:
+    """(project, task) of the file, or of the session that wrote it if the file is outside all projects."""
+    project, task = sessionlib.place(page["path"], worktrees)
+    if not project:
+        name, _, other = page.get("place", "").partition(" / ")
+        if name and (T.PROJECTS / name / "tasks").is_dir():
+            project, task = name, other
+    return project, task
+
+
+def view(page: dict, worktrees) -> dict:
     s = stamp(page)
-    out = {k: page.get(k, "") for k in ("id", "source", "title", "place", "agent", "at", "path")}
-    return {**out, "stamp": s, "unread": bool(s) and page["seen"] != s}
+    path = Path(page["path"])
+    project, task = place_of(page, worktrees)
+    base = T.PROJECTS.resolve() / project / "tasks" / task
+    if project and task and base in path.parents:
+        folder = str(path.parent.relative_to(base)).strip(".")
+    else:
+        folder = str(path.parent).replace(str(T.HOME), "~", 1)
+    return {"id": page["id"], "title": page["title"], "path": page["path"], "project": project, "task": task, "folder": folder,
+            "at": datetime.fromtimestamp(int(s) / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if s else "", "stamp": s,
+            "first": RECORDS[::-1].index(page["title"]) + 1 if page["title"] in RECORDS and not folder else 0, "unread": bool(s) and "seen" in page and page["seen"] != s}
+
+
+def listing() -> dict:
+    """The files that exist, the last changed first."""
+    worktrees = sessionlib.worktree_places()
+    pages = {r["id"]: r for r in [*task_files(), *load()]}
+    files = [v for v in (view(p, worktrees) for p in pages.values()) if v["stamp"]]
+    files.sort(key=lambda v: (int(v["stamp"]), v["id"]), reverse=True)
+    return {"pages": files, "tasks": sessionlib.all_tasks()}
 
 
 def text_of(page: dict) -> str | None:

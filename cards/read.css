@@ -1,20 +1,9 @@
 /* The reading page. Colors and the card itself are in page.css. */
-.read { display: grid; grid-template-columns: 290px minmax(0, 1fr); }
+.read { display: grid; grid-template-columns: 310px minmax(0, 1fr); }
 .read main { width: 100%; max-width: 860px; margin: 0 auto; padding: 24px 24px 0; }
 #back { display: none; }
 
-#side { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); }
-#side .top { display: flex; justify-content: space-between; padding: 24px 20px 12px; }
-#side .top a { color: var(--muted); }
-#side #questions { color: var(--warn); }
-#list { margin: 0; padding: 0 8px 24px; list-style: none; }
-#list a { display: block; padding: 8px 12px; border-radius: 8px; color: inherit; text-decoration: none; }
-#list a:hover { background: var(--card); }
-#list a[aria-current] { background: var(--accent-soft); }
-#list b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
-#list .unread b { font-weight: 650; }
-#list .gone { opacity: 0.55; }
-#list small { font-size: 13px; color: var(--muted); }
+#side { position: sticky; top: 0; height: 100vh; overflow-y: auto; border-right: 1px solid var(--line); padding: 0 8px 24px; }
 
 .read .meta { align-items: center; }
 .meta button { margin-left: auto; padding: 3px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
@@ -23,7 +12,7 @@
 
 #toc { display: none; }
 @media (min-width: 1360px) {
-  .read:has(#toc:not([hidden])) { grid-template-columns: 290px minmax(0, 1fr) 240px; }
+  .read:has(#toc:not([hidden])) { grid-template-columns: 310px minmax(0, 1fr) 240px; }
   #toc { display: block; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; padding: 72px 20px 24px 0; }
   #toc button { display: block; width: 100%; padding: 4px 0; border: 0; background: none; text-align: left; font-size: 14px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
   #toc button:hover { color: var(--text); }
