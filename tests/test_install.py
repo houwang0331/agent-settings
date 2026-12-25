@@ -98,7 +98,8 @@ class TestInstall(InstallBase):
         self.assertEqual(self.settings.read_text(), "{broken")
 
     def test_changes_and_share(self):
-        self.change(self.shared, permissions={"allow": ["Bash(ls)"]}, theme="auto")
+        self.shared.write_text(json.dumps({"model": "a", "statusLine": {"type": "command"}, "theme": "auto",
+                                           "permissions": {"allow": ["Bash(ls)"]}}))
         self.local.write_text('private_words = ["x1"]\n[claude.settings]\ntheme = "dark"\n'
                               '[claude.settings.permissions]\nallow = ["Bash(secret)"]\n')
         self.install()
