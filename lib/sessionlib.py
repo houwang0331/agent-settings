@@ -3,7 +3,7 @@
 The messages come from the session history, which the Stop hook saves after each turn. Nothing is stored twice.
 
 <data>/cards/
-  terminals.json   terminal ID -> {tool: session ID}, written by the hooks of the agents
+  terminals.json   terminal ID -> {tool: [session ID, time of the first link]}, written by the hooks of the agents
   seen.json        {"since": time, "sessions": {session ID: time of the newest response that the user has read}}
 """
 from __future__ import annotations
@@ -40,11 +40,11 @@ def _load(path: Path) -> dict:
 def link(pane: str, session: str, tool: str) -> None:
     """Remember that this session runs in this terminal."""
     C.prepare()
-    if _load(TERMINALS).get(pane, {}).get(tool) == session:
+    if _load(TERMINALS).get(pane, {}).get(tool, [""])[0] == session:
         return
     with T.lock(C.CARDS):
-        data = {p: {t: s for t, s in r.items() if s != session} for p, r in _load(TERMINALS).items()}
-        data[pane] = {**data.get(pane, {}), tool: session}
+        data = {p: {t: s for t, s in r.items() if s[0] != session} for p, r in _load(TERMINALS).items()}
+        data[pane] = {**data.get(pane, {}), tool: [session, T.now()]}
         T.write_atomic(TERMINALS, json.dumps(data, indent=1) + "\n")
 
 
@@ -62,8 +62,8 @@ def user_text(event: dict) -> str:
 
 
 def read_history(path: Path) -> dict:
-    """{cwd, title, messages}. A message is {role, text, ts}, and a response also has the earlier texts of its turn."""
-    out = {"cwd": "", "title": "", "messages": []}
+    """{cwd, title, start, messages}. A message is {role, text, ts}, and a response also has the earlier texts of its turn."""
+    out = {"cwd": "", "title": "", "start": "", "messages": []}
     turn = None  # the response of the current turn
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -72,6 +72,7 @@ def read_history(path: Path) -> dict:
                 continue
             e = json.loads(line)
             out["cwd"] = out["cwd"] or e.get("cwd", "")
+            out["start"] = out["start"] or e.get("ts", "")
             if e.get("subagent"):
                 continue
             if e["kind"] == "meta" and e["input"].get("title"):
@@ -179,13 +180,13 @@ def listing() -> dict:
     terminals, old, read, worktrees = _load(TERMINALS), recent(), seen(), _worktrees()
     names, running = codex_titles(), {}
     for a in live:
-        sid = terminals.get(a["id"], {}).get(a["agent"], "")
-        running[sid or a["id"]] = {**a, "session": sid}
+        sid, linked = terminals.get(a["id"], {}).get(a["agent"], ("", ""))
+        running[sid or a["id"]] = {**a, "session": sid, "linked": linked}
     sessions = []
     for key in {**running, **old}:
         a = running.get(key)
         sid = a["session"] if a else key
-        tool, h = (old[sid][0], history(old[sid][1])) if sid in old else (a["agent"], {"cwd": "", "title": "", "messages": []})
+        tool, h = (old[sid][0], history(old[sid][1])) if sid in old else (a["agent"], {"cwd": "", "title": "", "start": "", "messages": []})
         messages = h["messages"]
         if not a and not messages:
             continue
@@ -197,11 +198,12 @@ def listing() -> dict:
         first = next((m["text"] for m in messages if m["role"] == "user"), "")
         sessions.append({
             "id": key, "pane": a["id"] if a else "", "session": sid if sid in old else "", "agent": AGENTS.get(tool, tool),
-            "status": status, "project": project, "task": task, "at": last["ts"], "unread": unread,
+            "status": status, "project": project, "task": task, "unread": unread,
+            "start": h["start"] or (a["linked"] or H.started(a["id"]) if a else ""),
             "title": h["title"] or names.get(sid) or (a or {}).get("title", "") or T.one_line(first)[:80] or "New session",
             "needs": bool(a) and (status == "blocked" or (unread and status != "working"))})
-    # Sessions without messages come first. The ID keeps their order the same at each call, so the page does not flicker.
-    sessions.sort(key=lambda s: (T.ts_key(s["at"]) or float("inf"), s["id"]), reverse=True)
+    # The newest first. The ID keeps the order the same at each call when two times are equal.
+    sessions.sort(key=lambda s: (T.ts_key(s["start"]), s["id"]), reverse=True)
     tasks = sorted([f.parents[2].name, f.parent.name] for f in T.PROJECTS.glob("*/tasks/*/TASK.md"))
     return {"sessions": sessions, "tasks": tasks, "problem": problem}
 

@@ -4,13 +4,15 @@ from test_cards import CardBase
 from test_tasks import SID, SID2
 
 FAKE = """#!/usr/bin/env python3
-import json, pathlib, sys
+import json, os, pathlib, sys
 a, here = sys.argv[1:], pathlib.Path(__file__).parent
 def fail(code):
     print(json.dumps({"error": {"code": code, "message": code}}))
     sys.exit(1)
 if a[:2] == ["agent", "list"]:
     print(json.dumps({"result": {"agents": json.loads((here / "agents").read_text())}}))
+elif a[1] == "process-info":
+    print(json.dumps({"result": {"process_info": {"foreground_process_group_id": os.getppid()}}}))
 elif a[2] not in ("w1:p1", "w1:p2"):
     fail("agent_not_found")
 elif a[1] == "read":
@@ -81,8 +83,15 @@ class TestSessions(CardBase):
                          [("user", "First <b>"), ("agent", "Done."), ("agent", "Also this."), ("user", "/config")])
         self.assertEqual(chat[1]["earlier"], ["Checking."])
 
-    def test_order_stays(self):
-        self.agents(("w1:p1", "claude", "idle"), ("w1:p2", "claude", "idle"), ("w1:p3", "codex", "idle"))
+    def test_order(self):
+        """The newest start is first, and later messages do not change the order."""
+        self.agents(("w1:p1", "claude", "idle"), ("w1:p3", "pi", "idle"))
+        self.turn(SID, [(20, "user", "Started second")])
+        self.turn(SID2, [(10, "user", "Started first")], pane="")
+        order = [s["id"] for s in self.watch()["list"]["sessions"]]
+        self.assertEqual(order, ["w1:p3", SID, SID2])  # the program in w1:p3 started now
+        self.turn(SID2, [(50, "user", "Again")], pane="")
+        self.assertEqual([s["id"] for s in self.watch()["list"]["sessions"]], order)
         self.assertEqual(len({self.watch()["list"]["version"] for _ in range(12)}), 1)
 
     def test_needs_you(self):

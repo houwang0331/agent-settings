@@ -8,6 +8,8 @@ import json
 import os
 import re
 import subprocess
+from datetime import datetime, timezone
+from functools import lru_cache
 
 TARGET = re.compile(r"w[0-9A-Za-z]+:p[0-9A-Za-z]+\Z")
 KEYS = {*"123456789", "up", "down", "left", "right", "enter", "esc", "tab", "shift+tab", "space", "backspace", "ctrl+c"}
@@ -52,6 +54,20 @@ def sessions() -> list[dict]:
     agents = json.loads(_run("agent", "list"))["result"]["agents"]
     return [{"id": a["pane_id"], "agent": a.get("agent", ""), "status": a.get("agent_status", "unknown"),
              "title": a.get("terminal_title_stripped", ""), "cwd": a.get("foreground_cwd") or a.get("cwd", "")} for a in agents]
+
+
+def started(pane: str) -> str:
+    """When the program in this terminal started, or "" if that is unknown."""
+    try:
+        return _process_start(json.loads(_run("pane", "process-info", "--pane", pane))["result"]["process_info"]["foreground_process_group_id"])
+    except (Problem, ValueError, KeyError, TypeError):
+        return ""
+
+
+@lru_cache(maxsize=200)
+def _process_start(pid: int) -> str:
+    r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    return datetime.strptime(r.stdout.strip(), "%a %b %d %H:%M:%S %Y").astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def screen(target: str, colors=False) -> str:

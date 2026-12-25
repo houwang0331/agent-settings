@@ -31,7 +31,7 @@ const dot = () => el("span", { className: "dot", role: "img", ariaLabel: "Needs 
 
 function link(s) {
   const state = s.needs && s.status !== "blocked" ? "New response" : STATES[s.status] || s.status;
-  return el("a", { href: `/?${s.id}`, ...(s === open() ? { "aria-current": "page" } : {}),
+  return el("a", { href: `/?${s.id}`, className: s.pane ? "" : "ended", ...(s === open() ? { "aria-current": "page" } : {}),
     onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(s.id); } } },
   el("b", {}, s.needs ? dot() : "", s.title), el("small", {}, `${s.agent} · ${state}`));
 }
@@ -49,14 +49,14 @@ function fold(name, title, isOpen, ...children) {
 const heading = (name, sessions) => el("span", {}, sessions.some((s) => s.needs) ? dot() : "", name);
 
 function drawList() {
-  const live = list.sessions.filter((s) => s.pane);
-  const newest = (p) => list.sessions.findIndex((s) => s.project === p); // the sessions are sorted, the newest first
+  const all = list.sessions; // sorted by their start, the newest first
+  const newest = (p) => all.findIndex((s) => s.project === p);
   const order = (a, b) => (newest(a) < 0) - (newest(b) < 0) || newest(a) - newest(b) || a.localeCompare(b);
-  const projects = [...new Set([...live.map((s) => s.project), ...list.tasks.map(([p]) => p)])].filter(Boolean).sort(order);
-  const other = live.filter((s) => !s.project);
+  const projects = [...new Set([...all.map((s) => s.project), ...list.tasks.map(([p]) => p)])].filter(Boolean).sort(order);
+  const other = all.filter((s) => !s.project);
   const fresh = el("div", {},
     ...projects.map((p) => {
-      const mine = live.filter((s) => s.project === p);
+      const mine = all.filter((s) => s.project === p);
       const tasks = [...new Set([...mine.map((s) => s.task), ...list.tasks.filter(([x]) => x === p).map(([, t]) => t)])].filter(Boolean);
       return fold(p, heading(p, mine), true, ...mine.filter((s) => !s.task).map(link),
         ...tasks.flatMap((t) => [el("h3", {}, t), ...mine.filter((s) => s.task === t).map(link)]));
@@ -71,7 +71,7 @@ function drawList() {
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
   $("questions").hidden = !list.questions;
   $("questions").textContent = `${list.questions} question${list.questions === 1 ? "" : "s"}`;
-  const needs = live.filter((s) => s.needs).length;
+  const needs = all.filter((s) => s.needs).length;
   document.title = `${needs ? `(${needs}) ` : ""}${open()?.title || "Sessions"}`;
 }
 
