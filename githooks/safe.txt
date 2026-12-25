@@ -1,0 +1,6 @@
+# Texts that look like a password, a key or an email address, and are safe to publish. One exact text per line.
+hello@joshgoebel.com
+z@aPeb95Si.ebcpputyvjB
+Bearer abcdefghijklmnop1234
+abc123def456ghi
+abc12345678

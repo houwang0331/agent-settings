@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Stop hook for Claude Code and Codex: put a long reply and new Markdown files on the local web page.
+"""Start and stop hook for Claude Code and Codex: connect the session to its terminal, and keep the local web page running.
 
   page_hook.py --tool <tool>
 
-The user sees one line with the address. The agent sees nothing, and no browser window opens.
+When a turn ends, new Markdown files are added to the page. For these files and for a long reply, the user sees one line with
+the address. The agent sees nothing, and no browser window opens.
 A hook must never break the session: errors go to hook-errors.log, and the exit code is 0.
 """
 import argparse
@@ -15,12 +16,20 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "bin")]
+import herdr as H  # noqa: E402
 import tasklib as T  # noqa: E402
 
 
 def message(payload: dict, tool: str) -> str:
-    import card
+    import page
     import pagelib as P
+    import sessionlib as S
+    sid, pane = payload.get("session_id", ""), os.environ.get("HERDR_PANE_ID", "")
+    # A session that an agent started for itself, such as `claude -p`, has the terminal ID of that agent.
+    if sid and H.TARGET.match(pane) and os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") != "0":
+        S.link(pane, sid, tool)
+    if payload.get("hook_event_name") == "SessionStart":
+        return ""
     reply = payload.get("last_assistant_message") or ""
     cwd = payload.get("cwd") or os.getcwd()
     home = os.environ.get("CLAUDE_PROJECT_DIR") or cwd  # Claude's cwd can change during a session
@@ -29,11 +38,9 @@ def message(payload: dict, tool: str) -> str:
     request, events = P.last_turn(transcript, tool) if transcript.is_file() else (None, [])
     pages = [(f.name, P.add_file(f, home, agent)) for f in P.new_files(request, events, reply, cwd)]
     if P.is_long(reply):
-        pages.append(("This reply", P.add_reply(reply, payload.get("session_id", ""), home, agent, P.prompt_text(request))))
+        pages.append(("This reply", f"?{sid}"))
     pages = [(name, pid) for name, pid in pages if pid]
-    if not pages:
-        return ""
-    port = card.ensure_server(wait_for_page=False)["port"]
+    port = page.ensure_server()
     return "\n".join(f"{name}: http://127.0.0.1:{port}/{pid}" for name, pid in pages)
 
 

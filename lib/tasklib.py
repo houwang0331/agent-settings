@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import tempfile
+import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,6 +29,8 @@ WORKTREES = Path(os.environ.get("AGENTIC_WORKTREES", HOME / "wt"))
 DATA = Path(os.environ.get("AGENTIC_DATA", HOME / "data" / "agentic-code"))
 HISTORY = Path(os.environ.get("SESSION_HISTORY_ROOT", DATA / "session-history"))
 KNOWLEDGE = DATA / "knowledge"
+LOCAL_CONFIG = Path(os.environ.get("AGENTIC_CONFIG", REPO / "config.local.toml"))
+LOCAL_RULES = LOCAL_CONFIG.with_name("rules.local.md")  # the user's private rules, added to global/AGENTS.md
 
 GOAL_UNSET = "(not set)"
 BATCH_FILE = ".task-update-batch.json"
@@ -35,8 +38,27 @@ LOCK_FILE = ".task.lock"
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 ENTRY = re.compile(r"^- ([DSRKP])(\d+) \| ")
 REPLACES = re.compile(r"\| Replaces ([DR]\d+)\.")
-CARD_ANSWER = "CARD ANSWER"
-CARD_LINE = re.compile(rf"^(?:\s*\d+\t)?({CARD_ANSWER} c-[0-9a-f]{{8}}: \{{.*\}})\s*$", re.M)
+
+
+# --------------------------------------------------------------------------- configuration
+
+
+def config() -> dict:
+    """config.toml, with the values of config.local.toml in place of the shared ones"""
+    out = tomllib.loads(read(REPO / "config.toml"))
+    for key, value in tomllib.loads(read(LOCAL_CONFIG)).items():
+        out[key] = {**out.get(key, {}), **value} if isinstance(value, dict) else value
+    return out
+
+
+def agents() -> dict[str, dict]:
+    """name -> settings of every agent in the configuration, the default agent first"""
+    c = config()
+    found = {k: v for k, v in c.items() if isinstance(v, dict)}
+    first = c.get("default_agent", "claude")
+    if first not in found:
+        raise ValueError(f"config: there is no part [{first}] for the default agent")
+    return {first: found[first], **found}
 
 
 # --------------------------------------------------------------------------- files
@@ -247,21 +269,14 @@ def session_cwd(path: Path) -> str:
     return ""
 
 
-def card_answers(e: dict) -> list[str]:
-    """What the user chose on cards. An agent reads it as the output of a command, so it is not a prompt."""
-    return CARD_LINE.findall(e["output"]) if e["kind"] == "tool_result" else []
-
-
 def is_prompt(e: dict) -> bool:
     """Text that the user typed. Leaves out harness messages."""
-    return e["kind"] == "prompt" and not e["input"].get("text", "").lstrip().startswith(
+    return e["kind"] == "prompt" and not e.get("subagent") and not e["input"].get("text", "").lstrip().startswith(
         ("<task-notification", "<local-command", "<system-reminder"))
 
 
 def is_user_request(e: dict) -> bool:
-    """A prompt or a card answer from the user. Leaves out harness messages and the call of task-update itself."""
-    if card_answers(e):
-        return True
+    """A prompt from the user. Leaves out harness messages and the call of task-update itself."""
     return is_prompt(e) and not re.match(r"(<command-(message|name)>/?|[/$])task-update\b", e["input"].get("text", "").lstrip())
 
 

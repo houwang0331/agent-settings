@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Start, stop and session end hook for Claude Code and Codex.
 
-  task_hook.py start rules --tool <tool>   load the project rules, RULES.md and the knowledge indexes
+  task_hook.py start rules --tool <tool>   load the private rules, and in a project the project rules, RULES.md and the
+                                           knowledge indexes
   task_hook.py start task --tool <tool>    load TASK.md and report sessions that task-update missed
   task_hook.py record --tool <tool>        record the time of the session in sessions.json
 
@@ -30,12 +31,15 @@ def full_or_pointer(title: str, path: Path, room: int) -> str:
     return f"## {title} ({path})\n{text}\n"
 
 
-def rules_text(project: Path, task: Path | None) -> str:
-    parts = ["Task context loaded: rules.\n"]
-    sources = [("Task rules from the user. Always follow them", task / "RULES.md")] if task else []
-    sources += [("Rules for project folders", T.REPO / "project-rules.md"),
-                ("Project knowledge index", project / "knowledge" / "index.md"),
-                ("Shared knowledge index", T.KNOWLEDGE / "index.md")]
+def rules_text(project: Path | None, task: Path | None) -> str:
+    parts = ["Task context loaded: rules.\n"] if project else []
+    sources = [("Private rules from the user. Always follow them", T.LOCAL_RULES)]
+    if task:
+        sources.append(("Task rules from the user. Always follow them", task / "RULES.md"))
+    if project:
+        sources += [("Rules for project folders", T.REPO / "project-rules.md"),
+                    ("Project knowledge index", project / "knowledge" / "index.md"),
+                    ("Shared knowledge index", T.KNOWLEDGE / "index.md")]
     for title, path in sources:
         used = sum(len(p) + 1 for p in parts)
         parts.append(full_or_pointer(title, path, LIMIT - used - 1200))
@@ -87,8 +91,10 @@ def main() -> int:
         sid = payload.get("session_id", "")
         if task and sid and a.part == "task":
             T.touch_session(task, sid, a.tool)
-        if project and a.action == "start":
-            context = rules_text(project, task) if a.part == "rules" else task_text(project, task, sid)
+        if a.action == "start" and a.part == "rules":
+            context = rules_text(project, task)
+        elif a.action == "start" and project:
+            context = task_text(project, task, sid)
     except (Exception, SystemExit) as e:
         context = (f"The start hook failed ({e}). Tell the user, then read RULES.md and TASK.md in the current folder.")
         try:

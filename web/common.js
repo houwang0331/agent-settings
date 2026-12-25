@@ -1,5 +1,5 @@
 "use strict";
-// Shared by the reading page and the card page: the key, requests, and Markdown.
+// Shared by the pages: the key, requests, the list of projects and tasks, and Markdown.
 
 const $ = (id) => document.getElementById(id);
 const KEY = "card-token";
@@ -12,10 +12,10 @@ function saveKey(text) {
 }
 if (location.hash.length > 1) {
   saveKey(location.hash);
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
 }
 // A link to a page that is already open changes only the part after #, and the browser does not load the page again.
-addEventListener("hashchange", () => { if (saveKey(location.hash)) location.replace(location.pathname); });
+addEventListener("hashchange", () => { if (saveKey(location.hash)) location.replace(location.pathname + location.search); });
 
 const api = (path, options = {}) =>
   fetch(path, { ...options, headers: { "X-Card-Token": localStorage.getItem(KEY) || "" } });
@@ -44,7 +44,7 @@ function askForKey() {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") use(); });
   $("stage").replaceChildren(el("div", { className: "card" },
     el("h1", {}, "This page has no valid key"),
-    el("p", {}, "On the computer, run: card.py open. On a phone, paste the full link or the key here."),
+    el("p", {}, "On the computer, run: page.py open. On a phone, paste the full link or the key here."),
     el("label", { htmlFor: "key" }, "Link or key"), input,
     el("div", { className: "foot" }, el("button", { type: "button", onclick: use }, "Open the page"))));
 }
@@ -65,13 +65,60 @@ async function copy(text, button) {
   setTimeout(() => { button.textContent = label; }, 1500);
 }
 
+// ---------------------------------------------------------------- the list of projects and tasks
+
+function time(iso) {
+  const d = new Date(iso);
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${t}`;
+}
+
+const dot = (label) => el("span", { className: "dot", role: "img", ariaLabel: label, title: label });
+
+/** A link in the list. A normal click stays on this page. */
+const row = (href, isOpen, action, ...children) => el("a", { href, ...(isOpen ? { "aria-current": "page" } : {}),
+  onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); action(); } } }, ...children);
+
+/** A part that the user can open and close. The page remembers the choice. */
+function fold(name, title, isOpen, ...children) {
+  const key = `fold:${name}`;
+  const saved = localStorage.getItem(key);
+  const box = el("details", { open: saved === null ? isOpen : saved === "1" }, el("summary", {}, title), ...children);
+  box.addEventListener("toggle", () => localStorage.setItem(key, box.open ? "1" : "0"));
+  return box;
+}
+
+/** Draws items under their project and task. The items are sorted, and a project or task has the place of its first item.
+ *  `button` makes a button for a task. In a task, items with the highest "first" come before the others. A closed project shows a dot if one of its links has a dot. */
+function drawTree(name, items, tasks, link, button = () => "") {
+  const unique = (list) => [...new Set(list)].filter(Boolean);
+  const part = (title, ...children) => fold(name + title, el("span", {}, title), true, ...children);
+  const fresh = el("div", {});
+  for (const p of unique([...items.map((x) => x.project), ...tasks.map(([project]) => project)])) {
+    const mine = items.filter((x) => x.project === p);
+    const names = unique([...mine.map((x) => x.task), ...tasks.filter(([project]) => project === p).map(([, task]) => task)]);
+    fresh.append(part(p, ...mine.filter((x) => !x.task).map(link),
+      ...names.flatMap((t) => [el("h3", {}, el("span", {}, t), button(p, t)), ...mine.filter((x) => x.task === t).sort((a, b) => (b.first || 0) - (a.first || 0)).map(link)])));
+  }
+  const other = items.filter((x) => !x.project);
+  if (other.length) fresh.append(part("Other", ...other.map(link)));
+  for (const box of fresh.children) {
+    const first = box.querySelector("a .dot");
+    if (first) box.querySelector("summary span").prepend(dot(first.title));
+  }
+  if (fresh.innerHTML === $("list").innerHTML) return; // change the page only if something looks different
+  const top = $("side").scrollTop;
+  $("list").replaceChildren(...fresh.childNodes);
+  $("side").scrollTop = top;
+}
+
 // ---------------------------------------------------------------- Markdown
 
 // html: false writes HTML in the text as text, and markdown-it refuses addresses such as javascript:.
 const md = window.markdownit({ html: false, linkify: true });
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // "server.py" and "install.sh" are not web addresses
 const web = (address) => /^https?:\/\//i.test(address || "");
-md.renderer.rules.image = (tokens, i) => `<span class="picture">[Picture: ${md.utils.escapeHtml(tokens[i].content || tokens[i].attrGet("src"))}]</span>`;
+md.renderer.rules.image = (tokens, i) => `<span class="picture" title="${md.utils.escapeHtml(tokens[i].attrGet("src"))}">[Picture: ${md.utils.escapeHtml(tokens[i].content || tokens[i].attrGet("src"))}]</span>`;
 md.renderer.rules.th_open = md.renderer.rules.td_open = (tokens, i, options, env, self) => {
   const side = (tokens[i].attrGet("style") || "").match(/right|center/); // the page refuses style attributes
   tokens[i].attrs = side ? [["class", side[0]]] : null;

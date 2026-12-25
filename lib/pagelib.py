@@ -1,8 +1,9 @@
-"""Pages: long replies and Markdown files that the user reads in the browser. Standard library only.
+"""Pages: Markdown files that the user reads in the browser. Standard library only.
+
+The list has the files that agents wrote, and the records and outputs of every task.
 
 <data>/cards/pages/
-  index.json    one record per page, newest first
-  <id>.md       the text of a reply; a file page has no copy, because the page shows the file itself
+  index.json    one record per file, newest first; there is no copy, because the page shows the file itself
 """
 from __future__ import annotations
 
@@ -12,23 +13,34 @@ import math
 import re
 import sys
 import unicodedata
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
-import cardlib as C
+import weblib as C
+import sessionlib
 import tasklib as T
 
 sys.path.insert(0, str(T.REPO / "session-history"))
 import save_sessions as S  # noqa: E402
 
-PAGES = C.CARDS / "pages"
+PAGES = C.DATA / "pages"
 INDEX = PAGES / "index.json"
 PAGE_ID = re.compile(r"p-[0-9a-f]{12}\Z")
-KEEP = 100  # older pages are removed; the session history and the files still have the text
+KEEP = 100  # older records are removed; the files stay
 FILE_BYTES = 2_000_000
 LONG_ROWS, LONG_CODE, COLUMNS = 40, 10, 100  # a long reply: rows in a terminal, or lines in one code block
 MARKDOWN = (".md", ".markdown")
+PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+            ".svg": "image/svg+xml"}
+PICTURE_BYTES = 30_000_000
+RECORDS = ("TASK.md", "RULES.md")  # these come first in a task
 CODE_BLOCK = re.compile(r"^\s*```[^\n]*\n(.*?)^\s*```", re.S | re.M)
 FILE_NAME = re.compile(r"(?:~|\.{1,2})?/?[^\s`'\"<>()\[\]{}|;:,*=，。；：（）“”、]+\.(?:md|markdown)\b", re.I)
+
+
+def can_show(path: Path) -> bool:
+    return path.suffix.lower() in (*MARKDOWN, *PICTURES)
 
 
 def rows(text: str) -> int:
@@ -42,20 +54,12 @@ def is_long(text: str) -> bool:
     return rows(text) >= LONG_ROWS or any(b.count("\n") >= LONG_CODE for b in CODE_BLOCK.findall(text))
 
 
-def title_of(text: str) -> str:
-    lines = [x.strip() for x in re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S).splitlines()]
-    lines = [x for x in lines if re.search(r"\w", x) and not x.startswith("```")]
-    best = next((x for x in lines if re.match(r"#{1,6}\s", x)), lines[0] if lines else "Reply")
-    best = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", best)
-    return T.one_line(re.sub(r"^[#>\-\s]+|[*`]", "", best))[:120]
-
-
 # --------------------------------------------------------------------------- storage
 
 
 def load() -> list[dict]:
     try:
-        return json.loads(T.read(INDEX) or "[]")
+        return [r for r in json.loads(T.read(INDEX) or "[]") if r["source"] == "file"]  # older versions also saved replies
     except ValueError:
         return []
 
@@ -64,30 +68,15 @@ def save(records: list[dict]) -> None:
     T.write_atomic(INDEX, json.dumps(records, ensure_ascii=False, indent=1) + "\n")
 
 
-def put(page: dict, text: str | None = None) -> None:
+def put(page: dict) -> None:
     """Add a page at the top of the list, or move it there."""
     PAGES.mkdir(parents=True, exist_ok=True)
     with T.lock(PAGES):
-        records = [page] + [r for r in load() if r["id"] != page["id"]]
-        if text is not None:
-            T.write_atomic(PAGES / f"{page['id']}.md", text)
-        save(records[:KEEP])
-        for old in records[KEEP:]:
-            (PAGES / f"{old['id']}.md").unlink(missing_ok=True)
+        save(([page] + [r for r in load() if r["id"] != page["id"]])[:KEEP])
 
 
 def make_id(*parts: str) -> str:
     return "p-" + hashlib.sha256("\0".join(parts).encode()).hexdigest()[:12]
-
-
-def add_reply(text: str, session: str, cwd: str, agent: str, prompt: str) -> str:
-    """The page's ID, or an empty string if this reply already has a page."""
-    pid = make_id("reply", session, text)
-    if any(r["id"] == pid for r in load()):
-        return ""
-    put({"id": pid, "source": "reply", "title": title_of(text), "prompt": prompt, "place": C.place(cwd),
-         "agent": agent, "at": T.now(), "seen": ""}, text)
-    return pid
 
 
 def add_file(path: Path, cwd: str, agent: str, again=False) -> str:
@@ -103,23 +92,62 @@ def add_file(path: Path, cwd: str, agent: str, again=False) -> str:
 
 def stamp(page: dict) -> str:
     """Changes when the text of the page changes. Empty if the file is gone."""
-    if page["source"] == "reply":
-        return "1"
     try:
         return str(Path(page["path"]).stat().st_mtime_ns)
     except OSError:
         return ""
 
 
-def view(page: dict) -> dict:
+def task_files() -> list[dict]:
+    """The records of every task, and the Markdown files and pictures in its outputs/ folder. They need no entry in the index."""
+    out = []
+    for task in T.PROJECTS.glob("*/tasks/*/TASK.md"):
+        outputs = task.parent / "outputs"
+        files = [task.parent / n for n in RECORDS] + [f for f in outputs.rglob("*") if can_show(f.resolve())
+                                                      and not any(p.startswith(".") for p in f.relative_to(outputs).parts)]
+        out += [{"id": make_id("file", str(f.resolve())), "title": f.name, "path": str(f.resolve())} for f in files if f.is_file()]
+    return out
+
+
+def find(pid: str) -> dict | None:
+    return next((r for r in [*load(), *task_files()] if r["id"] == pid), None)
+
+
+def place_of(page: dict, worktrees) -> tuple[str, str]:
+    """(project, task) of the file, or of the session that wrote it if the file is outside all projects."""
+    project, task = sessionlib.place(page["path"], worktrees)
+    if not project:
+        name, _, other = page.get("place", "").partition(" / ")
+        if name and (T.PROJECTS / name / "tasks").is_dir():
+            project, task = name, other
+    return project, task
+
+
+def view(page: dict, worktrees) -> dict:
     s = stamp(page)
-    out = {k: page.get(k, "") for k in ("id", "source", "title", "prompt", "place", "agent", "at", "path")}
-    return {**out, "stamp": s, "unread": bool(s) and page["seen"] != s}
+    path = Path(page["path"])
+    project, task = place_of(page, worktrees)
+    base = T.PROJECTS.resolve() / project / "tasks" / task
+    if project and task and base in path.parents:
+        folder = str(path.parent.relative_to(base)).strip(".")
+    else:
+        folder = str(path.parent).replace(str(T.HOME), "~", 1)
+    return {"id": page["id"], "title": page["title"], "path": page["path"], "project": project, "task": task, "folder": folder,
+            "at": datetime.fromtimestamp(int(s) / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if s else "", "stamp": s,
+            "picture": path.suffix.lower() in PICTURES,
+            "first": RECORDS[::-1].index(page["title"]) + 1 if page["title"] in RECORDS and not folder else 0, "unread": bool(s) and "seen" in page and page["seen"] != s}
+
+
+def listing() -> dict:
+    """The files that exist, the last changed first."""
+    worktrees = sessionlib.worktree_places()
+    pages = {r["id"]: r for r in [*task_files(), *load()]}
+    files = [v for v in (view(p, worktrees) for p in pages.values()) if v["stamp"]]
+    files.sort(key=lambda v: (int(v["stamp"]), v["id"]), reverse=True)
+    return {"pages": files, "tasks": sessionlib.all_tasks()}
 
 
 def text_of(page: dict) -> str | None:
-    if page["source"] == "reply":
-        return T.read(PAGES / f"{page['id']}.md")
     try:
         with open(page["path"], "rb") as f:
             data = f.read(FILE_BYTES + 1)
@@ -127,6 +155,20 @@ def text_of(page: dict) -> str | None:
         return None
     text = data[:FILE_BYTES].decode("utf-8", "replace")
     return text + ("\n\n(The file is longer. The page stops here.)" if len(data) > FILE_BYTES else "")
+
+
+def picture(page: dict, src: str) -> tuple[bytes, str] | None:
+    """(content, type) of the page itself, or of a picture that its Markdown names. None if there is no such picture."""
+    path = Path(page["path"])
+    if src:
+        path = path.parent / Path(unquote(src)).expanduser()  # an absolute path replaces the folder
+    try:
+        kind = PICTURES.get(path.resolve().suffix.lower())  # after resolve, so that a link cannot give another type of file
+        if not kind or path.stat().st_size > PICTURE_BYTES:
+            return None
+        return path.read_bytes(), kind
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def mark_seen(pid: str, value: str) -> None:
@@ -148,12 +190,6 @@ def last_turn(transcript: Path, tool: str) -> tuple[dict | None, list[dict]]:
     (S.normalize_claude if tool == "claude" else S.normalize_codex)(em, text, set())
     start = max((i for i, e in enumerate(em.events) if T.is_prompt(e)), default=-1)
     return (em.events[start] if start >= 0 else None), em.events[start + 1:]
-
-
-def prompt_text(event: dict | None) -> str:
-    text = event["input"].get("text", "") if event else ""
-    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S)
-    return T.one_line(re.sub(r"<[^>\n]{1,80}>", " ", text))[:300]
 
 
 def new_files(request: dict | None, events: list[dict], reply: str, cwd: str) -> list[Path]:

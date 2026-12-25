@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Git runs this before each push, and stops the push if this script fails.
+
+It looks for private data in everything that the push would send for the first time: files, file names, commits (with the
+names and email addresses of their authors), tags and branch names. It looks for passwords, keys, email addresses and the
+words in `private_words` in config.local.toml. It prints where the data is, and never the data itself.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(REPO / "lib"), str(REPO / "session-history")]
+import save_sessions  # noqa: E402
+import tasklib as T  # noqa: E402
+
+KEY = re.compile(r"-----BEGIN[A-Z ]*PRIVATE KEY-----")
+CODE = re.compile(r"=|[^()\[\]{}]*[()\[\]{}]|[A-Za-z_]\w*\.[A-Za-z_]")  # token=False)[0], token==x.y
+EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}")
+PUBLIC = re.compile(r"@users\.noreply\.github\.com$|@(?:[a-z0-9-]+\.)*example\.(?:com|org|net)$|^git@", re.I)
+SAFE = {x for x in T.read(Path(__file__).resolve().with_name("safe.txt")).splitlines() if x and x[0] != "#"}
+
+
+def git(*args: str, data: bytes | None = None) -> bytes:
+    return subprocess.run(["git", *args], input=data, capture_output=True, check=True).stdout
+
+
+def secrets(line: str):
+    """Every text that looks like a password or key"""
+    for pattern in (KEY, *save_sessions._SECRET_PATTERNS, save_sessions._BEARER):
+        yield from (m[0] for m in pattern.finditer(line))
+    for m in save_sessions._KEYVAL.finditer(line):
+        value = m[0][len(m[1]):]
+        if m[1][-1] in "\"'" or not CODE.match(value):
+            yield value
+
+
+def problems(text: str, words: list[str]):
+    """(line number, what was found)"""
+    for n, line in enumerate(text.split("\n"), 1):
+        if any(x not in SAFE for x in secrets(line)):
+            yield n, "a password or key"
+        if any(x not in SAFE and not PUBLIC.search(x) for x in EMAIL.findall(line)):
+            yield n, "an email address"
+        low = line.lower()
+        for i, w in enumerate(words, 1):
+            if w in low:
+                yield n, f"private word {i}"
+
+
+def objects(new: list[str]):
+    """(name, content) of every new file, commit and tag"""
+    names = {}
+    for line in git("rev-list", "--objects", *new).decode("utf-8", "replace").splitlines():
+        sha, _, path = line.partition(" ")
+        names[sha] = path
+    out, at = git("cat-file", "--batch", data="\n".join(names).encode()), 0
+    while at < len(out):
+        end = out.index(b"\n", at)
+        sha, kind, size = out[at:end].decode().split()
+        body = out[end + 1:end + 1 + int(size)]
+        at = end + 2 + int(size)
+        if kind != "tree":
+            yield names[sha] if kind == "blob" else f"{kind} {sha[:10]}", body.decode("utf-8", "replace")
+
+
+def main() -> int:
+    words = T.config().get("private_words", [])
+    if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
+        print("config.local.toml: private_words must be a list of words, such as [\"one\", \"two\"]")
+        return 1
+    words = [w.strip().lower() for w in words]
+    if not words:
+        print(f"Note: no private_words in {T.LOCAL_CONFIG}, so no private names are checked.")
+    remote = sys.argv[1] if len(sys.argv) > 1 else "origin"
+    refs = [line.split() for line in sys.stdin if line.strip()]
+    refs = [r for r in refs if set(r[1]) != {"0"}]  # only zeros: the push deletes this branch
+    if not refs:
+        return 0
+    new = [*(r[1] for r in refs), "--not", f"--remotes={remote}"]
+    found = [("branch or tag name", what) for r in refs for _, what in problems(f"{r[0]}\n{r[2]}", words)]
+    for name, text in objects(new):
+        found += [(f"{name}, line {n}", what) for n, what in problems(text, words)]
+    paths = git("log", "--format=", "--name-only", "-m", "-z", *new).decode("utf-8", "replace")
+    found += [("the name of a file", what) for p in sorted(set(paths.split("\0"))) for _, what in problems(p, words)]
+    found = list(dict.fromkeys(found))
+    for where, what in found[:40]:
+        print(f"PRIVATE  {what}: {where}")
+    if found:
+        print(f"The push was stopped: {len(found)} place(s) may have private data. A later commit does not remove it: "
+              "change the commit that has it.\nIf a password, key or email address is not real, add its exact text to "
+              "githooks/safe.txt.")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

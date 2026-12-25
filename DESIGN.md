@@ -19,7 +19,8 @@ A new session must continue a task without the user explaining it again, in both
 ~/data/agentic-code/
   knowledge/                     facts for several projects
   session-history/               every session; see session-history/DESIGN.md
-  cards/                         pages to read, and open and answered cards
+  claude-settings.json           what the last install wrote to ~/.claude/settings.json
+  cards/                         the data of the page (its first version had question cards): its key, the list of files, and which responses are read
 ~/wt/<repo>/<project>-<task>/    the task's code
 ```
 
@@ -31,15 +32,29 @@ A new session must continue a task without the user explaining it again, in both
 4. If a session has a user request that `task-update` has not processed, the start hook says so.
 5. `guard_hook.py` blocks file edits in main clones under `~/repos`. It checks edit tools fully and only common forms of shell commands.
 
-## Reading page and cards
+## The page
 
-Long text is hard to read in a terminal, so it also appears on a local web page. Short text and questions, such as those of `grill`, stay in the terminal.
+The page is a thin layer on the terminals of Herdr. The agents run in Herdr as before, and the page does not change how the terminal works. `lib/herdr.py` is the only file that knows Herdr.
 
-1. `page_hook.py` runs when an agent stops. It adds a page for a reply that needs 40 rows of a terminal or has a code block of 10 lines, for a Markdown file that the agent created, and for a changed Markdown file that the reply names. It leaves out hidden folders. The user sees one line with the address, and no window opens.
-2. A reply is saved as a copy in `cards/pages/`. A file has no copy: the page shows the file itself and changes when the file changes. The 100 newest pages are kept.
-3. `cards/server.py` listens only on 127.0.0.1. It refuses requests without the key in `cards/token`. It also refuses other host names, except those in `cards/hosts` in the data folder. To use the page on a phone, forward the port in a private network such as Tailscale and add the host name there. The server stops after twelve hours without an open page or an open card.
-4. HTML in Markdown is shown as text. The two libraries in `cards/vendor/` are copies, so the page needs no network.
-5. A card asks one question, with pictures if they help. Agents use it only when the user asks for it. `card.py ask` waits, and prints `CARD ANSWER <id>: {...}`. `task.py pending` finds the answer by that line, so `task-update` can save the decision.
+1. The list shows projects, tasks and the sessions that run, sorted by their start time, the newest first. An ended session is not in the list, but the address of its responses still opens for 30 days. A red dot marks a session that waits for an answer or has an unread response. A response is read when the user opens it on the page, or sends the next message in that session.
+2. The chat comes from the session history, so there is no second copy of the responses. The history is saved when a turn ends, so the chat does not show a response while the agent still writes it.
+3. `page_hook.py` runs when a session starts and after each turn. It writes the terminal of the session to `cards/terminals.json`. An agent without this hook, such as pi, shows only its terminal screen. A session that an agent starts itself does not take the terminal.
+4. The page reads only the visible part of a terminal. Reading more moves the user's own view of the terminal.
+5. Before it sends a message, the page checks the input field of the terminal. If the field has text, or a menu is open, it asks the user first. It knows only fields that start with `❯` or `›`.
+6. Before it sends a number, Enter, Space or Tab, the page checks that the question on the screen is still the one that the user saw. Otherwise it sends nothing.
+7. The user can comment on several selected parts of the responses. The browser keeps the comments until they are sent. They go to the agent as one message, each one under its quoted text.
+8. The "+" next to a task starts an agent in it. The server runs `p task <project> <task> --agent <name>` in a new Herdr tab, so the page and the terminal use the same command. The tab opens in the workspace where a session of the project runs, or in the workspace with the project's name. The user's own view does not change. The page can start only the agents in `config.toml` and `config.local.toml`.
+9. `page_hook.py` also adds a page for a Markdown file that the agent created, and for a changed Markdown file that the reply names. It leaves out hidden folders. The Files page has the same structure as the list of sessions. It also shows `TASK.md`, `RULES.md` and the Markdown files and pictures in `outputs/` of every task, without an entry in its index. A file belongs to the task of its folder or worktree, otherwise to the task of the session that wrote it. The page shows the file itself, and the last changed file is first. The index keeps the 100 newest files. For a long reply or a new file, the terminal shows one line with the address.
+10. `web/server.py` listens only on 127.0.0.1. It refuses requests without the key in `cards/token`, because the page can control the agents. It also refuses other host names, except those in `cards/hosts` in the data folder. To use the page on a phone, forward the port in a private network such as Tailscale, add the host name there, and scan the code under "Connect a phone". The code contains the key.
+11. The server runs until the computer restarts or `page.py stop`. The hooks start it again.
+12. HTML in Markdown is shown as text. A picture in a Markdown file is shown if it is a file on this computer; the page loads nothing from other websites. The libraries in `web/vendor/` are copies, so the page needs no network.
+
+## Shared and private settings
+
+1. This repository is public and has the shared settings. `config.local.toml` and `rules.local.md` have the values and rules of one machine, and Git ignores both.
+2. The start hook loads `rules.local.md`, because Codex cannot include a second file in `AGENTS.md`. Agents that a session starts itself (subagents) do not get this text.
+3. `~/.claude/settings.json` is a normal file. With a link, Claude Code would write its own changes into this repository. `settings.py` keeps a copy of what it installed in `claude-settings.json` in the data folder. With this copy, it can separate a change on this machine from a change in an update. If both changed the same value, the machine keeps its own value, and `install.sh` says so.
+4. `githooks/pre-push` checks everything that a push sends for the first time, so it also finds a key that a later commit removed. It prints the place and never the data. An error in the check stops the push. `git push --no-verify` skips the check.
 
 ## Limits to know
 

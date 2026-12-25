@@ -99,6 +99,16 @@ class SaveSessionsTest(unittest.TestCase):
     def events(self, res):
         return [json.loads(l) for l in Path(res["normalized"]).read_text().splitlines()]
 
+    def test_last_reply(self):
+        log = claude_fixture(self.base)
+        n = len(self.events(A.save_session(log, self.root)))
+        ev = self.events(A.save_session(log, self.root, "claude", "New answer, password=abc12345678"))
+        self.assertEqual((len(ev), ev[-1]["kind"], ev[-1]["output"]), (n + 1, "reply", "New answer, password=[REDACTED]"))
+        with open(log, "a") as f:
+            f.write(json.dumps({"type": "assistant", "uuid": "last", "timestamp": "2099-01-01T00:00:00Z",
+                                "message": {"id": "last", "content": [{"type": "text", "text": "New answer"}]}}) + "\n")
+        self.assertEqual(len(self.events(A.save_session(log, self.root, "claude", "New answer"))), n + 1)
+
     def test_claude(self):
         res = A.save_session(claude_fixture(self.base), self.root)
         self.assertEqual(res["tool"], "claude")
@@ -107,7 +117,8 @@ class SaveSessionsTest(unittest.TestCase):
         ev = self.events(res)
         keys = {"v", "tool", "session_id", "ts", "kind", "call_id", "name", "input", "output",
                 "is_error", "model", "cwd"}
-        self.assertTrue(all(set(e) == keys for e in ev))
+        self.assertTrue(all(set(e) - {"subagent"} == keys for e in ev))
+        self.assertEqual([e["output"] for e in ev if e.get("subagent") and e["kind"] == "reply"], ["subagent reply"])
         kinds = [e["kind"] for e in ev]
         self.assertEqual(kinds.count("tokens"), 1, "usage repeated per block must count once")
         self.assertNotIn("dup", [e["output"] for e in ev])

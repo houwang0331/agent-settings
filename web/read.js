@@ -1,27 +1,21 @@
 "use strict";
-// The reading page: a list of long replies and Markdown files, and the text of one of them.
+// The page with files: a list of Markdown files and pictures, and the content of one of them.
 
-let pages = [];
+let pages = []; // the last changed first
+let tasks = [];
 let version = "";
-let openId = location.pathname.slice(1);
+const idOf = () => (location.pathname.startsWith("/p-") ? location.pathname.slice(1) : "");
+let openId = idOf();
 let drawn = ""; // id and stamp of the text on the screen
 let last = 0; // the newest request for a text; an older answer is ignored
 
-function when(iso) {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })} ${time}`;
-}
+const link = (p) => row(`/${p.id}`, p.id === openId, () => go(p.id),
+  el("b", {}, p.unread ? dot("New or changed") : "", p.title), el("small", {}, [time(p.at), p.folder].filter(Boolean).join(" · ")));
 
 function drawList() {
-  $("list").replaceChildren(...pages.map((p) =>
-    el("li", {}, el("a", {
-      href: `/${p.id}`, className: `${p.unread ? "unread" : ""} ${p.stamp ? "" : "gone"}`,
-      ...(p.id === openId ? { "aria-current": "page" } : {}),
-      onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(p.id); } },
-    }, el("b", {}, p.title), el("small", {}, `${p.source === "file" ? "File" : "Reply"} · ${p.place} · ${when(p.at)}`)))));
+  drawTree("files:", pages, tasks, link);
   const unread = pages.filter((p) => p.unread).length;
-  document.title = `${unread ? `(${unread}) ` : ""}${pages.find((p) => p.id === openId)?.title || "Reading"}`;
+  document.title = `${unread ? `(${unread}) ` : ""}${pages.find((p) => p.id === openId)?.title || "Files"}`;
 }
 
 function go(id, keep = false) {
@@ -29,6 +23,18 @@ function go(id, keep = false) {
   if (!keep) history.pushState(null, "", `/${id}`);
   drawn = "";
   show();
+}
+
+/** Puts the picture in the place of its description. It comes with the key, so its address alone opens nothing. */
+async function loadPicture(id, place, src = "") {
+  const r = await api(`/api/pages/${id}/picture?src=${encodeURIComponent(src)}`);
+  if (!r.ok) {
+    place.textContent = `[Picture not found: ${src || place.textContent}]`;
+    return;
+  }
+  const address = URL.createObjectURL(await r.blob());
+  const img = el("img", { alt: place.textContent, src: address, onload: () => URL.revokeObjectURL(address) });
+  place.replaceWith(img);
 }
 
 async function show() {
@@ -39,7 +45,7 @@ async function show() {
     drawn = "";
     $("toc").hidden = true;
     $("stage").replaceChildren(el("p", { className: "empty" }, pages.length
-      ? "Choose a page from the list." : "No pages yet. Long replies and new Markdown files appear here."));
+      ? "Choose a file from the list." : "No files yet. New Markdown files and the files of your tasks appear here."));
     return;
   }
   const key = `${openId} ${p?.stamp}`;
@@ -56,13 +62,15 @@ async function show() {
     return;
   }
   const y = scrollY;
-  const { body, headings } = markdown(page.text);
+  const { body, headings } = page.picture ? { body: el("div", { className: "body" }, el("span", { className: "picture" }, page.title)), headings: [] } : markdown(page.text);
+  for (const p of body.querySelectorAll(".picture")) {
+    if (!web(p.title)) loadPicture(page.id, p, p.title); // the page loads nothing from other websites
+  }
   const all = el("button", { type: "button", onclick: () => copy(page.text, all) }, "Copy Markdown");
   $("stage").replaceChildren(el("article", { className: "card" },
-    el("p", { className: "meta" }, el("span", { className: "kind" }, page.source === "file" ? "File" : "Reply"),
-      el("span", {}, page.place), el("span", {}, page.agent), el("span", {}, when(page.at)), all),
-    page.path ? el("p", { className: "from" }, page.path) : "",
-    page.prompt ? el("p", { className: "from" }, `You asked: ${page.prompt}`) : "",
+    el("p", { className: "meta" }, el("span", { className: "kind" }, page.picture ? "Picture" : "File"),
+      el("span", {}, [page.project, page.task].filter(Boolean).join(" / ") || "Other"), el("span", {}, time(page.at)), page.picture ? "" : all),
+    el("p", { className: "from" }, page.path),
     body));
   $("toc").hidden = headings.length < 3;
   $("toc").replaceChildren(...headings.map((h) =>
@@ -88,20 +96,19 @@ async function listen() {
       lost = false;
       if (news.version !== version) {
         pages = news.pages;
-        $("questions").hidden = !news.questions;
-        $("questions").textContent = `${news.questions} question${news.questions === 1 ? "" : "s"}`;
+        tasks = news.tasks;
         await show();
         version = news.version;
       }
     } catch {
-      if (!lost) say("The page server is not running. It starts again with the next page.");
+      if (!lost) say("The page server is not running. It starts again when an agent finishes a turn.");
       lost = true;
       await new Promise((r) => setTimeout(r, 1500));
     }
   }
 }
 
-$("back").onclick = () => { openId = ""; history.pushState(null, "", "/"); show(); };
-addEventListener("popstate", () => { if (location.hash.length < 2) go(location.pathname.slice(1), true); });
+$("back").onclick = () => { openId = ""; history.pushState(null, "", "/files"); show(); };
+addEventListener("popstate", () => { if (location.hash.length < 2) go(idOf(), true); });
 
 listen();
