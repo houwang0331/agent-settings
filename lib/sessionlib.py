@@ -15,11 +15,11 @@ import threading
 import time
 from pathlib import Path
 
-import cardlib as C
+import weblib as C
 import herdr as H
 import tasklib as T
 
-TERMINALS, SEEN = C.CARDS / "terminals.json", C.CARDS / "seen.json"
+TERMINALS, SEEN = C.DATA / "terminals.json", C.DATA / "seen.json"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}\Z")
 DAYS = 30
 MESSAGES = 100  # the newest messages of a session that the page shows
@@ -43,7 +43,7 @@ def link(pane: str, session: str, tool: str) -> None:
     C.prepare()
     if _load(TERMINALS).get(pane, {}).get(tool, [""])[0] == session:
         return
-    with T.lock(C.CARDS):
+    with T.lock(C.DATA):
         data = {p: {t: s for t, s in r.items() if s[0] != session} for p, r in _load(TERMINALS).items()}
         data[pane] = {**data.get(pane, {}), tool: [session, T.now()]}
         T.write_atomic(TERMINALS, json.dumps(data, indent=1) + "\n")
@@ -137,7 +137,7 @@ def chat(sid: str) -> dict | None:
 
 def seen() -> dict:
     if not SEEN.exists():
-        with T.lock(C.CARDS):
+        with T.lock(C.DATA):
             if not SEEN.exists():  # responses from before the first use of the page count as read
                 T.write_atomic(SEEN, json.dumps({"since": T.now(), "sessions": {}}))
     return {"since": "", "sessions": {}, **_load(SEEN)}
@@ -145,7 +145,7 @@ def seen() -> dict:
 
 def mark_seen(sid: str, ts: str) -> None:
     seen()
-    with T.lock(C.CARDS):
+    with T.lock(C.DATA):
         data = seen()
         if T.ts_key(ts) > T.ts_key(data["sessions"].get(sid, "")):
             data["sessions"][sid] = ts

@@ -21,7 +21,7 @@ import tasklib as T  # noqa: E402
 
 
 def message(payload: dict, tool: str) -> str:
-    import card
+    import page
     import pagelib as P
     import sessionlib as S
     sid, pane = payload.get("session_id", ""), os.environ.get("HERDR_PANE_ID", "")
@@ -40,7 +40,7 @@ def message(payload: dict, tool: str) -> str:
     if P.is_long(reply):
         pages.append(("This reply", f"?{sid}"))
     pages = [(name, pid) for name, pid in pages if pid]
-    port = card.ensure_server()
+    port = page.ensure_server()
     return "\n".join(f"{name}: http://127.0.0.1:{port}/{pid}" for name, pid in pages)
 
 

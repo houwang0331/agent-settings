@@ -5,7 +5,7 @@ Run it inside a task folder, or give --task <folder>.
   pending                      save the history, then print the next batch of events not yet processed
   apply                        read {"entries": [...]} on stdin, append them, and mark the batch as processed
   goal <text>                  set the goal of a task that has none
-  rule <scope> <text>          append a rule; scope is task, project or global
+  rule <scope> <text>          append a rule; scope is task, project, global (public) or local (private)
   candidates                   print the candidates that have no result yet
   knowledge <scope> <title>    save a fact from stdin; scope is project or shared
   mark <id> <result>           append the result of a candidate, such as "rejected" or "saved: <path>"
@@ -144,6 +144,12 @@ def cmd_goal(a):
 
 
 def cmd_rule(a):
+    if a.scope == "local":
+        old = T.read(T.LOCAL_RULES).rstrip("\n") or "# Private rules"
+        n = max([int(x) for x in re.findall(r"^(\d+)\. ", old, re.M)], default=0) + 1
+        T.write_atomic(T.LOCAL_RULES, f"{old}\n{n}. {T.one_line(a.text)}\n")
+        print(f"Rule added to {T.LOCAL_RULES}. Git ignores this file. New sessions load it.")
+        return
     if a.scope == "global":
         path = T.REPO / "global" / "AGENTS.md"
         body = T.read(path).rstrip("\n")
@@ -213,7 +219,7 @@ def main():
     sub.add_parser("apply")
     sub.add_parser("goal").add_argument("text")
     s = sub.add_parser("rule")
-    s.add_argument("scope", choices=["task", "project", "global"])
+    s.add_argument("scope", choices=["task", "project", "global", "local"])
     s.add_argument("text")
     s.add_argument("--replaces", default="", help="id of the rule that this one replaces")
     sub.add_parser("candidates")

@@ -30,6 +30,7 @@ DATA = Path(os.environ.get("AGENTIC_DATA", HOME / "data" / "agentic-code"))
 HISTORY = Path(os.environ.get("SESSION_HISTORY_ROOT", DATA / "session-history"))
 KNOWLEDGE = DATA / "knowledge"
 LOCAL_CONFIG = Path(os.environ.get("AGENTIC_CONFIG", REPO / "config.local.toml"))
+LOCAL_RULES = LOCAL_CONFIG.with_name("rules.local.md")  # the user's private rules, added to global/AGENTS.md
 
 GOAL_UNSET = "(not set)"
 BATCH_FILE = ".task-update-batch.json"

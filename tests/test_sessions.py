@@ -49,7 +49,7 @@ class TestSessions(PageBase):
         self.agents(("w1:p1", "claude", "idle"))
         self.screen("top" + "\n" * 20 + "end   \n\n")
         self.make_task()
-        self.run_script("bin/card.py", "open")
+        self.run_script("bin/page.py", "open")
 
     def agents(self, *rows):
         (self.home / "agents").write_text(json.dumps(
@@ -113,7 +113,7 @@ class TestSessions(PageBase):
 
     def test_needs_you(self):
         self.turn(SID, [(0, "user", "Hi"), (1, "assistant", "Hello")])
-        seen = self.cards / "seen.json"
+        seen = self.data / "seen.json"
         self.assertFalse(self.sessions()[SID]["needs"])  # older than the first use of the page
         seen.write_text(json.dumps({"since": "2026-11-01T00:00:00Z", "sessions": {}}))
         self.assertTrue(self.sessions()[SID]["needs"])

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The local web page with the sessions and files of the agents.
 
-  card.py open                open the page in the browser
-  card.py show <file>...      add Markdown files or pictures to the page, and open the first one
-  card.py stop                stop the server
+  page.py open                open the page in the browser
+  page.py show <file>...      add Markdown files or pictures to the page, and open the first one
+  page.py stop                stop the server
 """
 import argparse
 import json
@@ -17,7 +17,7 @@ import webbrowser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
-import cardlib as C  # noqa: E402
+import weblib as C  # noqa: E402
 import pagelib as P  # noqa: E402
 import tasklib as T  # noqa: E402
 
@@ -27,7 +27,7 @@ HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never sen
 def call(path: str, data: bytes | None = None) -> dict | None:
     """The server's answer, or None if the server does not run."""
     try:
-        port = json.loads(T.read(C.CARDS / "server.json"))["port"]
+        port = json.loads(T.read(C.DATA / "server.json"))["port"]
         req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data, {"X-Card-Token": C.token()})
         with HTTP.open(req, timeout=5) as r:
             return {**json.load(r), "port": port}
@@ -50,19 +50,19 @@ def ensure_server() -> int:
         return info["port"]
     if info:
         call("/api/quit", b"{}")
-        until(lambda: not (C.CARDS / "server.json").exists(), 5)
-    with open(C.CARDS / "server.log", "w") as log:
+        until(lambda: not (C.DATA / "server.json").exists(), 5)
+    with open(C.DATA / "server.log", "w") as log:
         subprocess.Popen([sys.executable, str(C.CODE / "server.py")], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                         start_new_session=True, cwd=C.CARDS)
+                         start_new_session=True, cwd=C.DATA)
     info = until(lambda: call("/api/ping"), 8)
     if not info:
-        raise SystemExit("The page server did not start.\n" + T.read(C.CARDS / "server.log")[-1000:])
+        raise SystemExit("The page server did not start.\n" + T.read(C.DATA / "server.log")[-1000:])
     return info["port"]
 
 
 def open_page(port: int, path="") -> str:
     url = f"http://127.0.0.1:{port}/{path}"
-    if not os.environ.get("CARD_NO_OPEN"):
+    if not os.environ.get("PAGE_NO_OPEN"):
         full = f"{url}#{C.token()}"  # the part after # is never sent over the network
         if sys.platform == "darwin":
             subprocess.run(["open", full], capture_output=True)

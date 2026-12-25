@@ -17,18 +17,18 @@ from pathlib import Path
 
 import tasklib as T
 
-CARDS = T.DATA / "cards"
-CODE = T.REPO / "cards"
+DATA = T.DATA / "cards"
+CODE = T.REPO / "web"
 
 
 def prepare() -> None:
-    CARDS.mkdir(parents=True, exist_ok=True)
-    os.chmod(CARDS, 0o700)  # only the user may read the key
+    DATA.mkdir(parents=True, exist_ok=True)
+    os.chmod(DATA, 0o700)  # only the user may read the key
 
 
 def token() -> str:
-    f = CARDS / "token"
-    with T.lock(CARDS):
+    f = DATA / "token"
+    with T.lock(DATA):
         if not T.read(f):
             T.write_atomic(f, secrets.token_urlsafe(24))
     return T.read(f)
@@ -36,7 +36,7 @@ def token() -> str:
 
 def hosts() -> set[str]:
     """The host names that the page may be opened with."""
-    return {"127.0.0.1", "localhost", *T.read(CARDS / "hosts").lower().split()}
+    return {"127.0.0.1", "localhost", *T.read(DATA / "hosts").lower().split()}
 
 
 def code_version() -> str:

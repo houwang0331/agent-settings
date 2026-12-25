@@ -19,7 +19,8 @@ A new session must continue a task without the user explaining it again, in both
 ~/data/agentic-code/
   knowledge/                     facts for several projects
   session-history/               every session; see session-history/DESIGN.md
-  cards/                         the data of the page: its key, the list of files, and which responses are read
+  claude-settings.json           what the last install wrote to ~/.claude/settings.json
+  cards/                         the data of the page (its first version had question cards): its key, the list of files, and which responses are read
 ~/wt/<repo>/<project>-<task>/    the task's code
 ```
 
@@ -44,9 +45,16 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 7. The user can comment on several selected parts of the responses. The browser keeps the comments until they are sent. They go to the agent as one message, each one under its quoted text.
 8. The "+" next to a task starts an agent in it. The server runs `p task <project> <task> --agent <name>` in a new Herdr tab, so the page and the terminal use the same command. The tab opens in the workspace where a session of the project runs, or in the workspace with the project's name. The user's own view does not change. The page can start only the agents in `config.toml` and `config.local.toml`.
 9. `page_hook.py` also adds a page for a Markdown file that the agent created, and for a changed Markdown file that the reply names. It leaves out hidden folders. The Files page has the same structure as the list of sessions. It also shows `TASK.md`, `RULES.md` and the Markdown files and pictures in `outputs/` of every task, without an entry in its index. A file belongs to the task of its folder or worktree, otherwise to the task of the session that wrote it. The page shows the file itself, and the last changed file is first. The index keeps the 100 newest files. For a long reply or a new file, the terminal shows one line with the address.
-10. `cards/server.py` listens only on 127.0.0.1. It refuses requests without the key in `cards/token`, because the page can control the agents. It also refuses other host names, except those in `cards/hosts` in the data folder. To use the page on a phone, forward the port in a private network such as Tailscale, add the host name there, and scan the code under "Connect a phone". The code contains the key.
-11. The server runs until the computer restarts or `card.py stop`. The hooks start it again.
-12. HTML in Markdown is shown as text. A picture in a Markdown file is shown if it is a file on this computer; the page loads nothing from other websites. The libraries in `cards/vendor/` are copies, so the page needs no network.
+10. `web/server.py` listens only on 127.0.0.1. It refuses requests without the key in `cards/token`, because the page can control the agents. It also refuses other host names, except those in `cards/hosts` in the data folder. To use the page on a phone, forward the port in a private network such as Tailscale, add the host name there, and scan the code under "Connect a phone". The code contains the key.
+11. The server runs until the computer restarts or `page.py stop`. The hooks start it again.
+12. HTML in Markdown is shown as text. A picture in a Markdown file is shown if it is a file on this computer; the page loads nothing from other websites. The libraries in `web/vendor/` are copies, so the page needs no network.
+
+## Shared and private settings
+
+1. This repository is public and has the shared settings. `config.local.toml` and `rules.local.md` have the values and rules of one machine, and Git ignores both.
+2. The start hook loads `rules.local.md`, because Codex cannot include a second file in `AGENTS.md`. Agents that a session starts itself (subagents) do not get this text.
+3. `~/.claude/settings.json` is a normal file. With a link, Claude Code would write its own changes into this repository. `settings.py` keeps a copy of what it installed in `claude-settings.json` in the data folder. With this copy, it can separate a change on this machine from a change in an update. If both changed the same value, the machine keeps its own value, and `install.sh` says so.
+4. `githooks/pre-push` checks everything that a push sends for the first time, so it also finds a key that a later commit removed. It prints the place and never the data. An error in the check stops the push. `git push --no-verify` skips the check.
 
 ## Limits to know
 

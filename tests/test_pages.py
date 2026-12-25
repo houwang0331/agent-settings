@@ -30,7 +30,7 @@ class TestPages(PageBase):
 
     def test_long_reply(self):
         self.assertEqual(self.stop("Short answer.\n1. Yes\n2. No"), "")
-        self.assertTrue((self.cards / "server.json").exists())  # the page is ready after every turn
+        self.assertTrue((self.data / "server.json").exists())  # the page is ready after every turn
         self.assertRegex(self.stop(LONG), rf"This reply: http://127.0.0.1:\d+/\?{SID}$")
         self.assertTrue(self.stop("Code:\n```py\n" + "x = 1\n" * 10 + "```"))
         self.assertTrue(self.stop("长" * 100 * 21))  # Chinese text is two columns wide
@@ -82,7 +82,7 @@ class TestPages(PageBase):
             (out / name).write_bytes(name.encode())
         (out / "link.png").symlink_to(out / "note.txt")  # another type of file under the name of a picture
         (out / "report.md").write_text("![x](a%20b.png)")
-        self.run_script("bin/card.py", "open")
+        self.run_script("bin/page.py", "open")
         ids = {p["title"]: (p["id"], p["picture"]) for p in self.pages()}
         self.assertEqual({k: v[1] for k, v in ids.items()}, {"TASK.md": False, "RULES.md": False, "report.md": False, "a b.png": True, "c.svg": True})
         get = lambda title, src="": self.http(f"/api/pages/{ids[title][0]}/picture?src={quote(src)}")
@@ -94,8 +94,8 @@ class TestPages(PageBase):
         for src in ("", "none.png", "note.txt", "link.png", "../TASK.md", "a\0.png"):
             self.assertEqual(get("report.md", src)[0], 404)
         self.assertEqual(self.http(f"/api/pages/{ids['a b.png'][0]}/picture", token=False)[0], 403)
-        self.assertIn("a b.png: http", self.run_script("bin/card.py", "show", str(out / "a b.png")))
-        self.run_script("bin/card.py", "show", str(out / "note.txt"), ok=False)
+        self.assertIn("a b.png: http", self.run_script("bin/page.py", "show", str(out / "a b.png")))
+        self.run_script("bin/page.py", "show", str(out / "note.txt"), ok=False)
 
     def test_codex_patch(self):
         (self.home / "plan.md").write_text("x")
@@ -107,9 +107,9 @@ class TestPages(PageBase):
     def test_show_and_limit(self):
         f = self.home / "a.md"
         f.write_text("text")
-        self.assertIn("a.md: http", self.run_script("bin/card.py", "show", str(f)))
-        self.run_script("bin/card.py", "show", str(self.home / "none.md"), ok=False)
-        index = self.cards / "pages/index.json"
+        self.assertIn("a.md: http", self.run_script("bin/page.py", "show", str(f)))
+        self.run_script("bin/page.py", "show", str(self.home / "none.md"), ok=False)
+        index = self.data / "pages/index.json"
         first = json.loads(index.read_text())[0]
         index.write_text(json.dumps([{**first, "id": f"p-{i:012x}"} for i in range(100)]))
         self.stop(LONG)

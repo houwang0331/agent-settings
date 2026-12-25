@@ -17,14 +17,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
-import cardlib as C
+import weblib as C
 import sessionlib
 import tasklib as T
 
 sys.path.insert(0, str(T.REPO / "session-history"))
 import save_sessions as S  # noqa: E402
 
-PAGES = C.CARDS / "pages"
+PAGES = C.DATA / "pages"
 INDEX = PAGES / "index.json"
 PAGE_ID = re.compile(r"p-[0-9a-f]{12}\Z")
 KEEP = 100  # older records are removed; the files stay

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The local server of the page. `card.py` starts it; it listens only on this computer (127.0.0.1).
+"""The local server of the page. `page.py` starts it; it listens only on this computer (127.0.0.1).
 
-It runs until the computer stops or `card.py stop` is used. The next hook of an agent starts it again.
+It runs until the computer stops or `page.py stop` is used. The next hook of an agent starts it again.
 """
 import fcntl
 import hashlib
@@ -19,13 +19,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
-import cardlib as C  # noqa: E402
+import weblib as C  # noqa: E402
 import herdr as H  # noqa: E402
 import pagelib as P  # noqa: E402
 import sessionlib as S  # noqa: E402
 import tasklib as T  # noqa: E402
 
-PORT = int(os.environ.get("CARD_PORT", "8377"))
+PORT = int(os.environ.get("PAGE_PORT", "8377"))
 HOLD = 20  # seconds that a request for changes stays open
 STATIC = {"/": ("app.html", "text/html"), "/files": ("read.html", "text/html"),
           **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "read.js", "vendor/markdown-it.min.js",
@@ -60,7 +60,7 @@ def with_version(d: dict) -> dict:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version, sys_version = "cards", ""
+    server_version, sys_version = "page", ""
 
     def log_message(self, *args):
         pass
@@ -88,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
     def allowed(self) -> bool:
         if hmac.compare_digest(self.headers.get("X-Card-Token", "").encode(), C.token().encode()):
             return True
-        self.send(403, {"error": "This page has no valid key. Run: card.py open"})
+        self.send(403, {"error": "This page has no valid key. Run: page.py open"})
         return False
 
     def do_GET(self):
@@ -276,13 +276,13 @@ def bind() -> Server:
 
 def main():
     C.prepare()
-    with open(C.CARDS / ".server.lock", "w") as lock:
+    with open(C.DATA / ".server.lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # one server at a time
         except BlockingIOError:
             return
         server = bind()
-        info = C.CARDS / "server.json"
+        info = C.DATA / "server.json"
         T.write_atomic(info, json.dumps({"port": server.server_address[1], "pid": os.getpid()}))
         try:
             server.serve_forever(poll_interval=0.2)

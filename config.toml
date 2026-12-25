@@ -5,6 +5,10 @@
 #   command = "company-wrapper claude"
 #   [pi]
 #   command = "pi"
+# These values belong only in config.local.toml:
+#   private_words = ["company name", "project name"]   # a push that contains one of these words is stopped
+#   [claude.settings]                                  # added to claude/settings.json; run install.sh after a change
+#   theme = "dark"
 default_agent = "claude"
 
 [claude]

@@ -44,7 +44,7 @@ function askForKey() {
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") use(); });
   $("stage").replaceChildren(el("div", { className: "card" },
     el("h1", {}, "This page has no valid key"),
-    el("p", {}, "On the computer, run: card.py open. On a phone, paste the full link or the key here."),
+    el("p", {}, "On the computer, run: page.py open. On a phone, paste the full link or the key here."),
     el("label", { htmlFor: "key" }, "Link or key"), input,
     el("div", { className: "foot" }, el("button", { type: "button", onclick: use }, "Open the page"))));
 }
