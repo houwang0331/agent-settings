@@ -55,12 +55,11 @@ def task_sessions(task: Path) -> dict:
 
 
 def show(e: dict, path: Path) -> str:
-    cards = T.card_answers(e)
-    text = "\n".join(cards) if cards else e["input"].get("text", "") if e["kind"] == "prompt" else e["output"]
+    text = e["input"].get("text", "") if e["kind"] == "prompt" else e["output"]
     if len(text) > EVENT_CHARS:
         half = EVENT_CHARS // 2
         text = f"{text[:half]}\n[... {len(text) - EVENT_CHARS} characters left out; full text in {path} ...]\n{text[-half:]}"
-    return f"[{e['ts']}] {'USER' if cards or e['kind'] == 'prompt' else 'AGENT'}: {text}\n"
+    return f"[{e['ts']}] {'USER' if e['kind'] == 'prompt' else 'AGENT'}: {text}\n"
 
 
 def cmd_pending(a):
@@ -78,7 +77,7 @@ def cmd_pending(a):
         done, last, printed = T.ts_key(rec["processed_until"]), None, False
         for e in T.iter_events(files[sid]):
             k = T.ts_key(e["ts"])
-            if (e["kind"] not in ("prompt", "reply") and not T.card_answers(e)) or k <= done or k > T.ts_key(cutoff):
+            if e["kind"] not in ("prompt", "reply") or k <= done or k > T.ts_key(cutoff):
                 continue
             text = show(e, files[sid])
             # Never split events with the same time: the saved time could not tell them apart.

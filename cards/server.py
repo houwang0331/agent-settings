@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The local server of the card page. `card.py` starts it; it listens only on this computer (127.0.0.1).
+"""The local server of the page. `card.py` starts it; it listens only on this computer (127.0.0.1).
 
 It runs until the computer stops or `card.py stop` is used. The next hook of an agent starts it again.
 """
@@ -27,42 +27,21 @@ import tasklib as T  # noqa: E402
 
 PORT = int(os.environ.get("CARD_PORT", "8377"))
 HOLD = 20  # seconds that a request for changes stays open
-STATIC = {"/": ("app.html", "text/html"), "/files": ("read.html", "text/html"), "/cards": ("page.html", "text/html"),
-          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "read.js", "page.js", "vendor/markdown-it.min.js",
+STATIC = {"/": ("app.html", "text/html"), "/files": ("read.html", "text/html"),
+          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "read.js", "vendor/markdown-it.min.js",
                                                        "vendor/highlight.min.js", "vendor/qrcode.js")},
           **{f"/{n}": (n, "text/css") for n in ("page.css", "app.css", "read.css")}}
-PAGE_RULES = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
-              "frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-# HTML from an agent runs without the page's origin and without a network connection.
-FRAME_RULES = ("sandbox allow-scripts; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
-               "img-src data:; form-action 'none'; frame-ancestors 'self'")
-FRAME = """<!doctype html><meta charset="utf-8"><style>
-:root{color-scheme:light dark;overflow-y:hidden}body{margin:0;font:15px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
-</style><body>%s<script>
-new ResizeObserver(()=>parent.postMessage({cardHeight:Math.ceil(document.documentElement.getBoundingClientRect().height)},"*")).observe(document.documentElement)
-</script>"""
-
-state = {"seen": 0.0, "active": 0, "code": C.code_version()}
-state_lock = threading.Lock()
-
-
-def snapshot() -> dict:
-    cards = []
-    for c in C.open_cards():
-        key = C.file_key(c["id"])
-        view = {k: c[k] for k in ("id", "title", "body", "actions", "place", "agent", "created", "waiting")}
-        view["images"] = [{"src": f"/file/{c['id']}/{im['name']}?k={key}", "caption": im["caption"]} for im in c["images"]]
-        view["frame"] = f"/frame/{c['id']}?k={key}" if c["html"] else ""
-        cards.append(view)
-    return with_version({"cards": cards})
+PAGE_RULES = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
+              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+VERSION = C.code_version()
 
 
 def page_list() -> dict:
-    return with_version({**P.listing(), "questions": len(C.open_cards())})
+    return with_version(P.listing())
 
 
 def session_list() -> dict:
-    return with_version({**S.listing(), "questions": len(C.open_cards())})
+    return with_version(S.listing())
 
 
 def chat(sid: str) -> dict:
@@ -122,20 +101,18 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in STATIC or page:
             name, kind = STATIC["/files" if page else url.path]
             self.send(200, (C.CODE / name).read_bytes(), kind, PAGE_RULES)
-        elif url.path.startswith(("/file/", "/frame/")):
-            self.card_file(url.path, query.get("k", [""])[0])
         elif not self.allowed():
             return
         elif url.path == "/api/ping":
-            with state_lock:
-                pages = state["active"] > 0 or time.time() - state["seen"] < 3
-            self.send(200, {"code": state["code"], "pages": pages})
-        elif url.path == "/api/cards":
-            self.changes(snapshot, version)
+            self.send(200, {"code": VERSION})
         elif url.path == "/api/pages":
-            self.changes(page_list, version, 1)
+            self.changes(page_list, version)
         elif m := re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})", url.path):
             self.page_text(m[1])
+        elif m := re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/picture", url.path):
+            page = P.find(m[1])
+            found = P.picture(page, query.get("src", [""])[0]) if page else None
+            self.send(200, *found) if found else self.send(404, {"error": "There is no such picture."})
         elif url.path == "/api/watch":
             self.watch({k: v[0] for k, v in query.items()})
         elif url.path == "/api/agents":
@@ -212,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
     def page_text(self, pid: str):
         page = P.find(pid)
         now = P.view(page, S.worktree_places()) if page else {}
-        text = P.text_of(page) if page else None
+        text = "" if now.get("picture") and now["stamp"] else P.text_of(page) if page else None
         if not page:
             self.send(404, {"error": "This file is no longer in the list. The 100 newest files outside tasks are kept."})
         elif text is None:
@@ -220,23 +197,17 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send(200, {**now, "text": text})
 
-    def changes(self, make, version: str, pause=0.25):
-        """Answer when the cards or pages differ from what the browser has, or after HOLD seconds."""
-        with state_lock:
-            state["active"] += 1
+    def changes(self, make, version: str):
+        """Answer when the files differ from what the browser has, or after HOLD seconds."""
         try:
             end = time.time() + HOLD
             now = make()
             while now["version"] == version and time.time() < end and not self.page_left():
-                time.sleep(pause)
+                time.sleep(1)
                 now = make()
             self.send(200, now)
         except (BrokenPipeError, ConnectionResetError):
             pass
-        finally:
-            with state_lock:
-                state["active"] -= 1
-                state["seen"] = time.time()
 
     def watch(self, q: dict):
         """The list, the open chat and the open screen, in one request, because a browser allows few at the same time.
@@ -248,8 +219,6 @@ class Handler(BaseHTTPRequestHandler):
             parts.append(("chat", lambda: chat(q["chat"]), 2))
         if q.get("pane"):
             parts.append(("screen", lambda: screen(q["pane"]), 1))
-        with state_lock:
-            state["active"] += 1
         try:
             news, n, end = {}, 0, time.time() + HOLD
             while not news and time.time() < end and not self.page_left():
@@ -261,36 +230,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, news)
         except (BrokenPipeError, ConnectionResetError):
             pass
-        finally:
-            with state_lock:
-                state["active"] -= 1
-                state["seen"] = time.time()
 
     def page_left(self) -> bool:
-        """The page closed the connection. Then the next card must open a page again."""
+        """The page closed the connection."""
         try:
             return bool(select.select([self.connection], [], [], 0)[0]) and not self.connection.recv(1, socket.MSG_PEEK)
         except OSError:
             return True
 
-    def card_file(self, path: str, key: str):
-        m = re.fullmatch(r"/(file|frame)/(c-[0-9a-f]{8})(?:/(\d+\.[a-z]+))?", path)
-        if not m or not hmac.compare_digest(key.encode(), C.file_key(m[2]).encode()):
-            self.send(403, {"error": "No valid key"})
-            return
-        card, _ = C.load(m[2])
-        if card and m[1] == "frame" and card["html"]:
-            self.send(200, FRAME % card["html"], "text/html", FRAME_RULES)
-        elif card and m[1] == "file" and m[3] in [im["name"] for im in card["images"]]:
-            f = C.FILES / m[2] / m[3]
-            self.send(200, f.read_bytes(), C.PICTURES[f.suffix])
-        else:
-            self.send(404, {"error": "Not found"})
-
     def do_POST(self):
         if not self.local() or not self.allowed():
             return
-        m = re.fullmatch(r"/api/cards/(c-[0-9a-f]{8})/answer", self.path)
         seen = re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/seen/(\d{1,20})", self.path)
         terminal = re.fullmatch(r"/api/terminals/([^/]+)/(message|type|keys)", self.path)
         read = re.fullmatch(r"/api/chat/([0-9a-f-]{36})/seen", self.path)
@@ -306,19 +256,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/quit":
             self.send(200, {})
             threading.Thread(target=self.server.shutdown).start()
-        elif not m:
-            self.send(404, {"error": "Not found"})
         else:
-            try:
-                body = self.body()
-                choice, words = body["choice"], body.get("words", "")
-                if not isinstance(choice, str) or not isinstance(words, str):
-                    raise ValueError("Bad request")
-            except (ValueError, KeyError, TypeError) as e:
-                self.send(400, {"error": str(e)})
-                return
-            problem = C.answer(m[1], choice, words)
-            self.send(409 if problem else 200, {"error": problem} if problem else {})
+            self.send(404, {"error": "Not found"})
 
 
 class Server(ThreadingHTTPServer):

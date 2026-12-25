@@ -15,6 +15,7 @@ import sys
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 import cardlib as C
 import sessionlib
@@ -30,9 +31,16 @@ KEEP = 100  # older records are removed; the files stay
 FILE_BYTES = 2_000_000
 LONG_ROWS, LONG_CODE, COLUMNS = 40, 10, 100  # a long reply: rows in a terminal, or lines in one code block
 MARKDOWN = (".md", ".markdown")
+PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+            ".svg": "image/svg+xml"}
+PICTURE_BYTES = 30_000_000
 RECORDS = ("TASK.md", "RULES.md")  # these come first in a task
 CODE_BLOCK = re.compile(r"^\s*```[^\n]*\n(.*?)^\s*```", re.S | re.M)
 FILE_NAME = re.compile(r"(?:~|\.{1,2})?/?[^\s`'\"<>()\[\]{}|;:,*=，。；：（）“”、]+\.(?:md|markdown)\b", re.I)
+
+
+def can_show(path: Path) -> bool:
+    return path.suffix.lower() in (*MARKDOWN, *PICTURES)
 
 
 def rows(text: str) -> int:
@@ -91,11 +99,11 @@ def stamp(page: dict) -> str:
 
 
 def task_files() -> list[dict]:
-    """The records and the Markdown files in outputs/ of every task. They need no entry in the index."""
+    """The records of every task, and the Markdown files and pictures in its outputs/ folder. They need no entry in the index."""
     out = []
     for task in T.PROJECTS.glob("*/tasks/*/TASK.md"):
         outputs = task.parent / "outputs"
-        files = [task.parent / n for n in RECORDS] + [f for f in outputs.rglob("*") if f.suffix.lower() in MARKDOWN
+        files = [task.parent / n for n in RECORDS] + [f for f in outputs.rglob("*") if can_show(f.resolve())
                                                       and not any(p.startswith(".") for p in f.relative_to(outputs).parts)]
         out += [{"id": make_id("file", str(f.resolve())), "title": f.name, "path": str(f.resolve())} for f in files if f.is_file()]
     return out
@@ -126,6 +134,7 @@ def view(page: dict, worktrees) -> dict:
         folder = str(path.parent).replace(str(T.HOME), "~", 1)
     return {"id": page["id"], "title": page["title"], "path": page["path"], "project": project, "task": task, "folder": folder,
             "at": datetime.fromtimestamp(int(s) / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if s else "", "stamp": s,
+            "picture": path.suffix.lower() in PICTURES,
             "first": RECORDS[::-1].index(page["title"]) + 1 if page["title"] in RECORDS and not folder else 0, "unread": bool(s) and "seen" in page and page["seen"] != s}
 
 
@@ -146,6 +155,20 @@ def text_of(page: dict) -> str | None:
         return None
     text = data[:FILE_BYTES].decode("utf-8", "replace")
     return text + ("\n\n(The file is longer. The page stops here.)" if len(data) > FILE_BYTES else "")
+
+
+def picture(page: dict, src: str) -> tuple[bytes, str] | None:
+    """(content, type) of the page itself, or of a picture that its Markdown names. None if there is no such picture."""
+    path = Path(page["path"])
+    if src:
+        path = path.parent / Path(unquote(src)).expanduser()  # an absolute path replaces the folder
+    try:
+        kind = PICTURES.get(path.resolve().suffix.lower())  # after resolve, so that a link cannot give another type of file
+        if not kind or path.stat().st_size > PICTURE_BYTES:
+            return None
+        return path.read_bytes(), kind
+    except (OSError, RuntimeError, ValueError):
+        return None
 
 
 def mark_seen(pid: str, value: str) -> None:

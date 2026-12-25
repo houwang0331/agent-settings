@@ -1,14 +1,15 @@
 import json
 import os
 import unittest
+from urllib.parse import quote
 
-from test_cards import CardBase
+from test_server import PageBase
 from test_tasks import SID
 
 LONG = "# Result\n\n" + "\n".join(f"line {i}" for i in range(50))
 
 
-class TestPages(CardBase):
+class TestPages(PageBase):
     def pages(self):
         return json.loads(self.http("/api/pages")[1])["pages"]
 
@@ -72,6 +73,29 @@ class TestPages(CardBase):
         self.assertEqual(json.loads(self.http(f"/api/pages/{d['pages'][0]['id']}")[1])["text"], "# Text")
         self.stop("Changed.", self.wrote(report))  # the file is listed once when an agent also writes it
         self.assertEqual(len(self.pages()), 5)
+
+    def test_pictures(self):
+        self.make_task()
+        out = self.task / "outputs"
+        for name in ("a b.png", "deep/c.svg", "note.txt"):
+            (out / name).parent.mkdir(exist_ok=True)
+            (out / name).write_bytes(name.encode())
+        (out / "link.png").symlink_to(out / "note.txt")  # another type of file under the name of a picture
+        (out / "report.md").write_text("![x](a%20b.png)")
+        self.run_script("bin/card.py", "open")
+        ids = {p["title"]: (p["id"], p["picture"]) for p in self.pages()}
+        self.assertEqual({k: v[1] for k, v in ids.items()}, {"TASK.md": False, "RULES.md": False, "report.md": False, "a b.png": True, "c.svg": True})
+        get = lambda title, src="": self.http(f"/api/pages/{ids[title][0]}/picture?src={quote(src)}")
+        self.assertEqual(get("a b.png")[:2], (200, b"a b.png"))
+        self.assertEqual(json.loads(self.http(f"/api/pages/{ids['a b.png'][0]}")[1])["text"], "")
+        for src in ("a%20b.png", "./a b.png", "deep/../a b.png", str(out / "a b.png")):
+            self.assertEqual(get("report.md", src)[1], b"a b.png")
+        self.assertEqual(get("report.md", "deep/c.svg")[2]["Content-Type"], "image/svg+xml")
+        for src in ("", "none.png", "note.txt", "link.png", "../TASK.md", "a\0.png"):
+            self.assertEqual(get("report.md", src)[0], 404)
+        self.assertEqual(self.http(f"/api/pages/{ids['a b.png'][0]}/picture", token=False)[0], 403)
+        self.assertIn("a b.png: http", self.run_script("bin/card.py", "show", str(out / "a b.png")))
+        self.run_script("bin/card.py", "show", str(out / "note.txt"), ok=False)
 
     def test_codex_patch(self):
         (self.home / "plan.md").write_text("x")

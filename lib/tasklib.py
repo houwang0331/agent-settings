@@ -37,8 +37,6 @@ LOCK_FILE = ".task.lock"
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 ENTRY = re.compile(r"^- ([DSRKP])(\d+) \| ")
 REPLACES = re.compile(r"\| Replaces ([DR]\d+)\.")
-CARD_ANSWER = "CARD ANSWER"
-CARD_LINE = re.compile(rf"^(?:\s*\d+\t)?({CARD_ANSWER} c-[0-9a-f]{{8}}: \{{.*\}})\s*$", re.M)
 
 
 # --------------------------------------------------------------------------- configuration
@@ -270,11 +268,6 @@ def session_cwd(path: Path) -> str:
     return ""
 
 
-def card_answers(e: dict) -> list[str]:
-    """What the user chose on cards. An agent reads it as the output of a command, so it is not a prompt."""
-    return CARD_LINE.findall(e["output"]) if e["kind"] == "tool_result" else []
-
-
 def is_prompt(e: dict) -> bool:
     """Text that the user typed. Leaves out harness messages."""
     return e["kind"] == "prompt" and not e.get("subagent") and not e["input"].get("text", "").lstrip().startswith(
@@ -282,9 +275,7 @@ def is_prompt(e: dict) -> bool:
 
 
 def is_user_request(e: dict) -> bool:
-    """A prompt or a card answer from the user. Leaves out harness messages and the call of task-update itself."""
-    if card_answers(e):
-        return True
+    """A prompt from the user. Leaves out harness messages and the call of task-update itself."""
     return is_prompt(e) and not re.match(r"(<command-(message|name)>/?|[/$])task-update\b", e["input"].get("text", "").lstrip())
 
 

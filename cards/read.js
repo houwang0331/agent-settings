@@ -1,5 +1,5 @@
 "use strict";
-// The reading page: a list of Markdown files, and the text of one of them.
+// The page with files: a list of Markdown files and pictures, and the content of one of them.
 
 let pages = []; // the last changed first
 let tasks = [];
@@ -25,6 +25,18 @@ function go(id, keep = false) {
   show();
 }
 
+/** Puts the picture in the place of its description. It comes with the key, so its address alone opens nothing. */
+async function loadPicture(id, place, src = "") {
+  const r = await api(`/api/pages/${id}/picture?src=${encodeURIComponent(src)}`);
+  if (!r.ok) {
+    place.textContent = `[Picture not found: ${src || place.textContent}]`;
+    return;
+  }
+  const address = URL.createObjectURL(await r.blob());
+  const img = el("img", { alt: place.textContent, src: address, onload: () => URL.revokeObjectURL(address) });
+  place.replaceWith(img);
+}
+
 async function show() {
   document.body.classList.toggle("open", Boolean(openId));
   drawList();
@@ -33,7 +45,7 @@ async function show() {
     drawn = "";
     $("toc").hidden = true;
     $("stage").replaceChildren(el("p", { className: "empty" }, pages.length
-      ? "Choose a file from the list." : "No files yet. New Markdown files appear here."));
+      ? "Choose a file from the list." : "No files yet. New Markdown files and the files of your tasks appear here."));
     return;
   }
   const key = `${openId} ${p?.stamp}`;
@@ -50,11 +62,14 @@ async function show() {
     return;
   }
   const y = scrollY;
-  const { body, headings } = markdown(page.text);
+  const { body, headings } = page.picture ? { body: el("div", { className: "body" }, el("span", { className: "picture" }, page.title)), headings: [] } : markdown(page.text);
+  for (const p of body.querySelectorAll(".picture")) {
+    if (!web(p.title)) loadPicture(page.id, p, p.title); // the page loads nothing from other websites
+  }
   const all = el("button", { type: "button", onclick: () => copy(page.text, all) }, "Copy Markdown");
   $("stage").replaceChildren(el("article", { className: "card" },
-    el("p", { className: "meta" }, el("span", { className: "kind" }, "File"),
-      el("span", {}, [page.project, page.task].filter(Boolean).join(" / ") || "Other"), el("span", {}, time(page.at)), all),
+    el("p", { className: "meta" }, el("span", { className: "kind" }, page.picture ? "Picture" : "File"),
+      el("span", {}, [page.project, page.task].filter(Boolean).join(" / ") || "Other"), el("span", {}, time(page.at)), page.picture ? "" : all),
     el("p", { className: "from" }, page.path),
     body));
   $("toc").hidden = headings.length < 3;
@@ -82,8 +97,6 @@ async function listen() {
       if (news.version !== version) {
         pages = news.pages;
         tasks = news.tasks;
-        $("questions").hidden = !news.questions;
-        $("questions").textContent = `${news.questions} question${news.questions === 1 ? "" : "s"}`;
         await show();
         version = news.version;
       }

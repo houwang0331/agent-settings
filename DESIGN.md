@@ -19,7 +19,7 @@ A new session must continue a task without the user explaining it again, in both
 ~/data/agentic-code/
   knowledge/                     facts for several projects
   session-history/               every session; see session-history/DESIGN.md
-  cards/                         pages to read, and open and answered cards
+  cards/                         the data of the page: its key, the list of files, and which responses are read
 ~/wt/<repo>/<project>-<task>/    the task's code
 ```
 
@@ -43,11 +43,10 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 6. Before it sends a number, Enter, Space or Tab, the page checks that the question on the screen is still the one that the user saw. Otherwise it sends nothing.
 7. The user can comment on several selected parts of the responses. The browser keeps the comments until they are sent. They go to the agent as one message, each one under its quoted text.
 8. The "+" next to a task starts an agent in it. The server runs `p task <project> <task> --agent <name>` in a new Herdr tab, so the page and the terminal use the same command. The tab opens in the workspace where a session of the project runs, or in the workspace with the project's name. The user's own view does not change. The page can start only the agents in `config.toml` and `config.local.toml`.
-9. `page_hook.py` also adds a page for a Markdown file that the agent created, and for a changed Markdown file that the reply names. It leaves out hidden folders. The Files page has the same structure as the list of sessions. It also shows `TASK.md`, `RULES.md` and the Markdown files in `outputs/` of every task, without an entry in its index. A file belongs to the task of its folder or worktree, otherwise to the task of the session that wrote it. The page shows the file itself, and the last changed file is first. The index keeps the 100 newest files. For a long reply or a new file, the terminal shows one line with the address.
+9. `page_hook.py` also adds a page for a Markdown file that the agent created, and for a changed Markdown file that the reply names. It leaves out hidden folders. The Files page has the same structure as the list of sessions. It also shows `TASK.md`, `RULES.md` and the Markdown files and pictures in `outputs/` of every task, without an entry in its index. A file belongs to the task of its folder or worktree, otherwise to the task of the session that wrote it. The page shows the file itself, and the last changed file is first. The index keeps the 100 newest files. For a long reply or a new file, the terminal shows one line with the address.
 10. `cards/server.py` listens only on 127.0.0.1. It refuses requests without the key in `cards/token`, because the page can control the agents. It also refuses other host names, except those in `cards/hosts` in the data folder. To use the page on a phone, forward the port in a private network such as Tailscale, add the host name there, and scan the code under "Connect a phone". The code contains the key.
 11. The server runs until the computer restarts or `card.py stop`. The hooks start it again.
-12. HTML in Markdown is shown as text. The libraries in `cards/vendor/` are copies, so the page needs no network.
-13. A card asks one question, with pictures if they help. Agents use it only when the user asks for it. `card.py ask` waits, and prints `CARD ANSWER <id>: {...}`. `task.py pending` finds the answer by that line, so `task-update` can save the decision.
+12. HTML in Markdown is shown as text. A picture in a Markdown file is shown if it is a file on this computer; the page loads nothing from other websites. The libraries in `cards/vendor/` are copies, so the page needs no network.
 
 ## Limits to know
 

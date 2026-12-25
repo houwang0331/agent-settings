@@ -40,7 +40,7 @@ def message(payload: dict, tool: str) -> str:
     if P.is_long(reply):
         pages.append(("This reply", f"?{sid}"))
     pages = [(name, pid) for name, pid in pages if pid]
-    port = card.ensure_server(wait_for_page=False)["port"]
+    port = card.ensure_server()
     return "\n".join(f"{name}: http://127.0.0.1:{port}/{pid}" for name, pid in pages)
 
 

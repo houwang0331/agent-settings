@@ -118,7 +118,7 @@ function drawTree(name, items, tasks, link, button = () => "") {
 const md = window.markdownit({ html: false, linkify: true });
 md.linkify.set({ fuzzyLink: false, fuzzyEmail: false }); // "server.py" and "install.sh" are not web addresses
 const web = (address) => /^https?:\/\//i.test(address || "");
-md.renderer.rules.image = (tokens, i) => `<span class="picture">[Picture: ${md.utils.escapeHtml(tokens[i].content || tokens[i].attrGet("src"))}]</span>`;
+md.renderer.rules.image = (tokens, i) => `<span class="picture" title="${md.utils.escapeHtml(tokens[i].attrGet("src"))}">[Picture: ${md.utils.escapeHtml(tokens[i].content || tokens[i].attrGet("src"))}]</span>`;
 md.renderer.rules.th_open = md.renderer.rules.td_open = (tokens, i, options, env, self) => {
   const side = (tokens[i].attrGet("style") || "").match(/right|center/); // the page refuses style attributes
   tokens[i].attrs = side ? [["class", side[0]]] : null;

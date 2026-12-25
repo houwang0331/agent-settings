@@ -5,7 +5,7 @@ const STATES = { working: "Working", idle: "Idle", done: "Done", blocked: "Waiti
 const KEYS = [["1"], ["2"], ["3"], ["4"], ["↑", "up"], ["↓", "down"], ["←", "left"], ["→", "right"], ["Space", "space"], ["Tab", "tab"],
   ["Enter", "enter"], ["Esc", "esc"]];
 const idInAddress = () => decodeURIComponent(location.search.slice(1));
-let list = { sessions: [], tasks: [], problem: "", questions: 0, version: "" };
+let list = { sessions: [], tasks: [], problem: "", version: "" };
 let chat = null; // {messages, left_out, version} of the open session
 let screen = null; // {screen, version} of the open terminal
 let openId = idInAddress();
@@ -34,8 +34,6 @@ function drawList() {
     ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
-  $("questions").hidden = !list.questions;
-  $("questions").textContent = `${list.questions} question${list.questions === 1 ? "" : "s"}`;
   const needs = all.filter((s) => s.needs).length;
   document.title = `${needs ? `(${needs}) ` : ""}${open()?.title || "Sessions"}`;
 }

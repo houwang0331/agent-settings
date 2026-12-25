@@ -1,6 +1,6 @@
 import json
 
-from test_cards import CardBase
+from test_server import PageBase
 from test_tasks import REPO, SID, SID2
 
 FAKE = """#!/usr/bin/env python3
@@ -39,7 +39,7 @@ elif a[1] != "get":
 ASK = "● Bash\n Do you want to proceed?\n ❯ 1. Yes\n   2. No"
 
 
-class TestSessions(CardBase):
+class TestSessions(PageBase):
     def setUp(self):
         super().setUp()
         self.fake = self.home / "herdr"
@@ -49,7 +49,7 @@ class TestSessions(CardBase):
         self.agents(("w1:p1", "claude", "idle"))
         self.screen("top" + "\n" * 20 + "end   \n\n")
         self.make_task()
-        self.card("open")
+        self.run_script("bin/card.py", "open")
 
     def agents(self, *rows):
         (self.home / "agents").write_text(json.dumps(
