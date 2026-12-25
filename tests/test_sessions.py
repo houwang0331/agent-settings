@@ -81,6 +81,10 @@ class TestSessions(CardBase):
                          [("user", "First <b>"), ("agent", "Done."), ("agent", "Also this."), ("user", "/config")])
         self.assertEqual(chat[1]["earlier"], ["Checking."])
 
+    def test_order_stays(self):
+        self.agents(("w1:p1", "claude", "idle"), ("w1:p2", "claude", "idle"), ("w1:p3", "codex", "idle"))
+        self.assertEqual(len({self.watch()["list"]["version"] for _ in range(12)}), 1)
+
     def test_needs_you(self):
         self.turn(SID, [(0, "user", "Hi"), (1, "assistant", "Hello")])
         seen = self.cards / "seen.json"

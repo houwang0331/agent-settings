@@ -27,12 +27,13 @@ const time = (iso) => {
 
 // ---------------------------------------------------------------- the list
 
-function link(s, withPlace = false) {
-  const place = withPlace && (s.task || s.project) ? `${s.project}${s.task ? ` / ${s.task}` : ""} · ` : "";
-  const state = s.needs && s.status !== "blocked" ? "New response" : s.status === "ended" ? time(s.at) : STATES[s.status] || s.status;
-  return el("a", { href: `/?${s.id}`, className: s.unread && s.pane ? "unread" : "", ...(s === open() ? { "aria-current": "page" } : {}),
+const dot = () => el("span", { className: "dot", role: "img", ariaLabel: "Needs you", title: "Needs you" });
+
+function link(s) {
+  const state = s.needs && s.status !== "blocked" ? "New response" : STATES[s.status] || s.status;
+  return el("a", { href: `/?${s.id}`, ...(s === open() ? { "aria-current": "page" } : {}),
     onclick: (e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); go(s.id); } } },
-  el("b", {}, s.title), el("small", {}, `${place}${s.agent} · `, el("span", { className: s.needs ? "waiting" : "" }, state)));
+  el("b", {}, s.needs ? dot() : "", s.title), el("small", {}, `${s.agent} · ${state}`));
 }
 
 /** A part that the user can open and close. The page remembers the choice. */
@@ -44,35 +45,34 @@ function fold(name, title, isOpen, ...children) {
   return box;
 }
 
-function group(name, sessions) {
-  const live = sessions.filter((s) => s.pane);
-  const ended = sessions.filter((s) => !s.pane);
-  return [...live.map((s) => link(s)), ended.length ? fold(`${name}:ended`, `${ended.length} ended`, false, ...ended.map((s) => link(s))) : ""];
-}
+/** The title of a project. It has the dot of its sessions while the project is closed. */
+const heading = (name, sessions) => el("span", {}, sessions.some((s) => s.needs) ? dot() : "", name);
 
 function drawList() {
-  const needs = list.sessions.filter((s) => s.needs);
+  const live = list.sessions.filter((s) => s.pane);
   const newest = (p) => list.sessions.findIndex((s) => s.project === p); // the sessions are sorted, the newest first
   const order = (a, b) => (newest(a) < 0) - (newest(b) < 0) || newest(a) - newest(b) || a.localeCompare(b);
-  const projects = [...new Set([...list.sessions.map((s) => s.project), ...list.tasks.map(([p]) => p)])].filter(Boolean).sort(order);
-  const other = list.sessions.filter((s) => !s.project);
-  const top = $("side").scrollTop;
-  $("list").replaceChildren(
-    needs.length ? el("h2", { className: "waiting" }, `Needs you (${needs.length})`) : "", ...needs.map((s) => link(s, true)),
-    needs.length ? el("h2", {}, "All sessions") : "",
+  const projects = [...new Set([...live.map((s) => s.project), ...list.tasks.map(([p]) => p)])].filter(Boolean).sort(order);
+  const other = live.filter((s) => !s.project);
+  const fresh = el("div", {},
     ...projects.map((p) => {
-      const mine = list.sessions.filter((s) => s.project === p);
+      const mine = live.filter((s) => s.project === p);
       const tasks = [...new Set([...mine.map((s) => s.task), ...list.tasks.filter(([x]) => x === p).map(([, t]) => t)])].filter(Boolean);
-      return fold(p, p, true, ...group(p, mine.filter((s) => !s.task)),
-        ...tasks.flatMap((t) => [el("h3", {}, t), ...group(`${p}/${t}`, mine.filter((s) => s.task === t))]));
+      return fold(p, heading(p, mine), true, ...mine.filter((s) => !s.task).map(link),
+        ...tasks.flatMap((t) => [el("h3", {}, t), ...mine.filter((s) => s.task === t).map(link)]));
     }),
-    other.length ? fold("other", "Other", true, ...group("other", other)) : "");
-  $("side").scrollTop = top;
+    other.length ? fold("other", heading("Other", other), true, ...other.map(link)) : "");
+  if (fresh.innerHTML !== $("list").innerHTML) { // change the page only if something looks different
+    const top = $("side").scrollTop;
+    $("list").replaceChildren(...fresh.childNodes);
+    $("side").scrollTop = top;
+  }
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
   $("questions").hidden = !list.questions;
   $("questions").textContent = `${list.questions} question${list.questions === 1 ? "" : "s"}`;
-  document.title = `${needs.length ? `(${needs.length}) ` : ""}${open()?.title || "Sessions"}`;
+  const needs = live.filter((s) => s.needs).length;
+  document.title = `${needs ? `(${needs}) ` : ""}${open()?.title || "Sessions"}`;
 }
 
 // ---------------------------------------------------------------- the open session

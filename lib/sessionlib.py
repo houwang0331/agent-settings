@@ -200,7 +200,8 @@ def listing() -> dict:
             "status": status, "project": project, "task": task, "at": last["ts"], "unread": unread,
             "title": h["title"] or names.get(sid) or (a or {}).get("title", "") or T.one_line(first)[:80] or "New session",
             "needs": bool(a) and (status == "blocked" or (unread and status != "working"))})
-    sessions.sort(key=lambda s: T.ts_key(s["at"]) or time.time(), reverse=True)
+    # Sessions without messages come first. The ID keeps their order the same at each call, so the page does not flicker.
+    sessions.sort(key=lambda s: (T.ts_key(s["at"]) or float("inf"), s["id"]), reverse=True)
     tasks = sorted([f.parents[2].name, f.parent.name] for f in T.PROJECTS.glob("*/tasks/*/TASK.md"))
     return {"sessions": sessions, "tasks": tasks, "problem": problem}
 
