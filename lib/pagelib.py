@@ -101,9 +101,11 @@ def stamp(page: dict) -> str:
 def task_files() -> list[dict]:
     """The records of every task, and the Markdown files and pictures in its outputs/ folder. They need no entry in the index."""
     out = []
-    for task in T.PROJECTS.glob("*/tasks/*/TASK.md"):
-        outputs = task.parent / "outputs"
-        files = [task.parent / n for n in RECORDS] + [f for f in outputs.rglob("*") if can_show(f.resolve())
+    folders = T.tasks()
+    for key in T.shown()[1]:
+        task = folders[key]
+        outputs = task / "outputs"
+        files = [task / n for n in RECORDS] + [f for f in outputs.rglob("*") if can_show(f.resolve())
                                                       and not any(p.startswith(".") for p in f.relative_to(outputs).parts)]
         out += [{"id": make_id("file", str(f.resolve())), "title": f.name, "path": str(f.resolve())} for f in files if f.is_file()]
     return out
@@ -118,7 +120,7 @@ def place_of(page: dict, worktrees) -> tuple[str, str]:
     project, task = sessionlib.place(page["path"], worktrees)
     if not project:
         name, _, other = page.get("place", "").partition(" / ")
-        if name and (T.PROJECTS / name / "tasks").is_dir():
+        if name in T.projects():
             project, task = name, other
     return project, task
 
@@ -127,8 +129,9 @@ def view(page: dict, worktrees) -> dict:
     s = stamp(page)
     path = Path(page["path"])
     project, task = place_of(page, worktrees)
-    base = T.PROJECTS.resolve() / project / "tasks" / task
-    if project and task and base in path.parents:
+    base = T.tasks().get((project, task))
+    if base and base.resolve() in path.parents:
+        base = base.resolve()
         folder = str(path.parent.relative_to(base)).strip(".")
     else:
         folder = str(path.parent).replace(str(T.HOME), "~", 1)
@@ -144,7 +147,7 @@ def listing() -> dict:
     pages = {r["id"]: r for r in [*task_files(), *load()]}
     files = [v for v in (view(p, worktrees) for p in pages.values()) if v["stamp"]]
     files.sort(key=lambda v: (int(v["stamp"]), v["id"]), reverse=True)
-    return {"pages": files, "tasks": sessionlib.all_tasks()}
+    return {"pages": files, "tasks": sessionlib.shown_tasks()}
 
 
 def text_of(page: dict) -> str | None:

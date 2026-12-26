@@ -3,7 +3,7 @@
 
   worktree.py <repo> [--slug <name>]
 
-<repo> is a folder name in ~/repos. In a task folder the worktree is ~/wt/<repo>/<project>-<task> and its path is
+<repo> is a folder name in ~/repos or in one of its half-year folders, such as ~/repos/2026H2. In a task folder the worktree is ~/wt/<repo>/<project>-<task> and its path is
 saved in worktrees.txt. Elsewhere --slug is required and the worktree is ~/wt/<repo>/<slug>.
 """
 import argparse
@@ -35,7 +35,7 @@ def main() -> None:
     ap.add_argument("--slug", help="short name for the branch (default: the task name)")
     ap.add_argument("--task", help="task folder (default: the current folder)")
     a = ap.parse_args()
-    repo = T.REPOS / a.repo
+    repo = next((r for r in T.children(T.REPOS) if r.name == a.repo), T.REPOS / a.repo)
     if not (repo / ".git").is_dir():
         raise SystemExit(f"{repo} is not a main clone")
     project, task = T.locate(a.task or os.getcwd())

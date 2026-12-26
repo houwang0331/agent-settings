@@ -8,3 +8,4 @@
 8. If your own memory disagrees with `TASK.md`, `RULES.md` or a knowledge file, ask the user which one is correct. If the memory was wrong, correct it.
 9. Before the first code change, use the `worktree` skill.
 10. A message that starts with `[from CoS]` comes from the agent that manages the tasks for the user, and `[from script]` comes from a program. The user did not write it. If it disagrees with a decision of the user, follow the user and say so.
+11. If a request of the user does not fit the goal of this task, say so and suggest giving it to the CoS, the agent that manages the tasks (`p cos`).

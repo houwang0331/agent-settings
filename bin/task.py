@@ -130,7 +130,7 @@ def check_entries(task: Path, batch: dict, items: list) -> list[dict]:
         if mark and not T.ts_key(mark["first"]) <= T.ts_key(ts) <= T.ts_key(mark["to"]) + 1:
             ts = mark["to"]  # a wrong time, for example without its time zone
         out.append({"type": e["type"], "text": e["text"], "ts": ts, "session": sid, "replaces": replaces, "by_cos": by_cos})
-    return out
+    return sorted(out, key=lambda e: T.ts_key(e["ts"]))  # the last state in the file must be the newest one
 
 
 def write_batch(project: Path, task: Path, batch: dict, items: list) -> str:

@@ -1,6 +1,7 @@
 """Shared code for projects, tasks and their files. Standard library only.
 
-A task folder is <projects>/<project>/tasks/<task>/ and holds:
+A project is <projects>/<half year>/<project>/, such as 2026H2/anki-make, or <projects>/<project>/ for one that is used all the
+time. A task folder is <project>/tasks/<task>/. The CoS has one flat folder, <projects>/cos/, that is project and task. It holds:
   TASK.md         goal, then append-only decision (D) and state (S) entries
   RULES.md        append-only rules (R) in the user's words
   candidates.md   possible knowledge (K) and procedures (P), with the result of each one
@@ -41,6 +42,8 @@ BY_COS = "By CoS. "  # starts the text of a decision that the CoS (chief of staf
 REPLACES = re.compile(rf"\| (?:{re.escape(BY_COS)})?Replaces ([DR]\d+)\.")
 MARKS = {"[from CoS]": "COS", "[from script]": "SCRIPT"}  # the first words of a message that the user did not write
 NOT_AGENTS = {"background", "limits"}  # parts of the configuration that are not an agent
+HALF_YEAR = re.compile(r"\d{4}H[12]\Z")
+COS = "cos"  # the name of the project and the task of the CoS
 
 
 # --------------------------------------------------------------------------- configuration
@@ -62,6 +65,10 @@ def agents() -> dict[str, dict]:
     if first not in found:
         raise ValueError(f"config: there is no part [{first}] for the default agent")
     return {first: found[first], **found}
+
+
+def limit(name: str) -> float:
+    return config()["limits"][name]
 
 
 # --------------------------------------------------------------------------- files
@@ -126,12 +133,61 @@ def locate(path) -> tuple[Path | None, Path | None]:
         return None, None
     if not parts:
         return None, None
-    project = PROJECTS.resolve() / parts[0]
-    if not (project / "tasks").is_dir():
+    n = 2 if HALF_YEAR.match(parts[0]) else 1
+    project, rest = PROJECTS.resolve().joinpath(*parts[:n]), parts[n:]
+    if parts[0] == COS and (project / "TASK.md").is_file():
+        return project, project
+    if len(parts) < n or not (project / "tasks").is_dir():
         return None, None
-    if len(parts) >= 3 and parts[1] == "tasks" and (project / "tasks" / parts[2] / "TASK.md").is_file():
-        return project, project / "tasks" / parts[2]
+    if len(rest) >= 2 and rest[0] == "tasks" and (project / "tasks" / rest[1] / "TASK.md").is_file():
+        return project, project / "tasks" / rest[1]
     return project, None
+
+
+def children(root: Path) -> list[Path]:
+    """The folders in root and in its half-year folders"""
+    top = sorted(p for p in root.glob("*") if p.is_dir() and not p.name.startswith("."))
+    return [c for p in top for c in (sorted(x for x in p.glob("*") if x.is_dir() and not x.name.startswith("."))
+                                     if HALF_YEAR.match(p.name) else [p])]
+
+
+def new_place(root: Path, name: str) -> Path:
+    """The folder with this name, or the place for a new one: the folder of the current half year"""
+    today = datetime.now()
+    return next((p for p in children(root) if p.name == name), root / f"{today.year}H{1 if today.month < 7 else 2}" / name)
+
+
+def projects() -> dict[str, Path]:
+    return {p.name: p for p in children(PROJECTS) if (p / "tasks").is_dir() or (p.name == COS and (p / "TASK.md").is_file())}
+
+
+def tasks() -> dict[tuple[str, str], Path]:
+    """(project, task) -> folder of every task, with the CoS as (cos, cos)"""
+    out = {}
+    for name, p in projects().items():
+        if name == COS:
+            out[COS, COS] = p
+        else:
+            out.update({(name, f.parent.name): f.parent for f in sorted(p.glob("tasks/*/TASK.md"))})
+    return out
+
+
+def last_use(task: Path) -> float:
+    """The time of the last session, or of the last change of TASK.md"""
+    return max([ts_key(r.get("end", "")) for r in load_sessions(task).values()] + [(task / "TASK.md").stat().st_mtime])
+
+
+def shown(open_tasks=()) -> tuple[list[str], list[tuple[str, str]]]:
+    """(projects, tasks) that were used not long ago. `open_tasks` have an open session, so they are always in it."""
+    used = {key: last_use(path) for key, path in tasks().items()}
+    now_, day = datetime.now().timestamp(), 86400
+    recent = [k for k, t in used.items() if k in open_tasks or k[0] == COS or now_ - t < limit("show_tasks_days") * day]
+    names = []
+    for name, path in projects().items():
+        newest = max([t for k, t in used.items() if k[0] == name] or [path.stat().st_mtime])
+        if any(k[0] == name for k in recent) or now_ - newest < limit("show_projects_days") * day:
+            names.append(name)
+    return names, recent
 
 
 def check_name(kind: str, name: str) -> str:
@@ -152,7 +208,7 @@ def git(folder: Path, *args, check=True) -> str:
 
 def commit(project: Path, paths: list[Path], message: str) -> str:
     """Commit only the given files, and only in a project repository."""
-    if project.resolve().parent != PROJECTS.resolve():
+    if project.resolve() not in [p.resolve() for p in projects().values()]:
         raise RuntimeError(f"{project} is not a project folder")
     names = [str(p.relative_to(project)) for p in paths if p.exists()]
     try:

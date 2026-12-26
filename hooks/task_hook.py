@@ -35,6 +35,8 @@ def full_or_pointer(title: str, path: Path, room: int) -> str:
 def rules_text(project: Path | None, task: Path | None) -> str:
     parts = ["Task context loaded: rules.\n"] if project else []
     sources = [("Private rules from the user. Always follow them", T.LOCAL_RULES)]
+    if task and task.name == T.COS and task == project:
+        sources.append(("Your job", T.REPO / "cos.md"))
     if task:
         sources.append(("Task rules from the user. Always follow them", task / "RULES.md"))
     if project:
@@ -57,7 +59,8 @@ def task_text(project: Path, task: Path | None, sid: str) -> str:
     if T.goal_of(text) in ("", T.GOAL_UNSET):
         notes.append("The goal of this task is not set. Ask the user for it, then save it with: "
                      f"python3 {T.REPO}/bin/task.py goal \"<goal>\"")
-    if os.environ.get("AGENTIC_NO_CODE"):
+    is_cos = task == project
+    if os.environ.get("AGENTIC_NO_CODE") and not is_cos:
         notes.append("This session may not change code, because another agent of this task may do it at the same time. Do not change any "
                      f"file in {T.REPOS} or {T.WORKTREES}, also not with a shell command and also not if a message asks for it: say so "
                      "in your reply. Write results to your own file in outputs/.")
@@ -72,6 +75,13 @@ def task_text(project: Path, task: Path | None, sid: str) -> str:
         notes.append("Code worktrees of this task: " + ", ".join(trees) +
                      ". Before you work in one, read its AGENTS.md or CLAUDE.md if it has one.")
     head = f"Task context loaded: {project.name}/{task.name}.\n" + "".join(f"\nNOTE: {n}\n" for n in notes)
+    if not is_cos:
+        return f"{head}\n{T.compact_task(text, LIMIT - len(head) - 1, task / 'TASK.md')}"
+    import manage as M
+    overview = M.status()
+    if len(overview) > LIMIT // 2:
+        overview = overview[:LIMIT // 2] + "\n(The overview is longer. Run: p status)"
+    head += f"\n# Overview at {T.local_minute()} (newer: p status)\n{overview}\n"
     return f"{head}\n{T.compact_task(text, LIMIT - len(head) - 1, task / 'TASK.md')}"
 
 

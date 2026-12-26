@@ -132,6 +132,25 @@ class TestSessions(PageBase):
         self.agents()
         self.assertEqual(self.sessions()[SID]["status"], "ended")
 
+    def test_work_of_the_cos_needs_nothing_from_the_user(self):
+        self.data.mkdir(exist_ok=True)
+        (self.data / "seen.json").write_text(json.dumps({"since": "2026-11-01T00:00:00Z", "sessions": {}}))
+        self.turn(SID, [(0, "user", "[from CoS] Fix it"), (1, "assistant", "Done")])
+        self.assertEqual((self.sessions()[SID]["unread"], self.sessions()[SID]["needs"]), (True, False))
+        self.assertEqual([m.get("by") for m in self.watch(chat=SID)["chat"]["messages"]], ["COS", None])
+        self.turn(SID, [(3, "user", "Really?"), (4, "assistant", "Yes")])
+        self.assertTrue(self.sessions()[SID]["needs"])
+        self.turn(SID, [(5, "user", "[from script] Continue"), (6, "assistant", "Ok")])
+        self.agents(("w1:p1", "claude", "blocked"))
+        self.assertTrue(self.sessions()[SID]["needs"], "a question always goes to the user")
+
+    def test_start_the_cos(self):
+        self.agents()
+        self.http("/api/sessions", {"project": "cos", "task": "cos", "agent": "claude"})
+        self.assertTrue((self.home / "projects/cos/TASK.md").is_file())
+        self.assertIn("p cos --agent claude", (self.home / "log").read_text())
+        self.assertIn(["cos", "cos"], self.watch()["list"]["tasks"])
+
     def test_without_herdr(self):
         self.turn(SID, [(0, "user", "Hi"), (1, "assistant", "Hello")])
         self.fake.unlink()

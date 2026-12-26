@@ -15,11 +15,13 @@ import sessionlib as S
 import tasklib as T
 
 # name on the page -> (name in config.toml, message that saves the state, command that ends the agent)
+SAVE = "[from script] Save the state of this session now. Use the task-update skill, and do nothing else."
 TOOLS = {"Claude Code": ("claude", "/task-update", "/exit"),
          # Codex opens a list for "$task-update", and Enter then only chooses from the list.
-         "Codex": ("codex", "[from script] Save the state of this session now. Use the task-update skill, and do nothing else.", "/quit")}
+         "Codex": ("codex", SAVE, "/quit")}
 POLL = float(os.environ.get("AGENTIC_POLL_SECONDS", "2"))
-CONTINUE = "[from script] Continue this task. TASK.md has its newest state and the next step."
+CONTINUE = ("[from script] Continue this task. TASK.md has its newest state and the next step. If nothing is left to do, or if the next step "
+            "needs a decision of the user, say so and do nothing.")
 SAVE_SECONDS, QUIT_SECONDS = 180, 20
 QUIET_SECONDS = float(os.environ.get("AGENTIC_QUIET_SECONDS", "15"))  # an agent that is idle so long after /task-update does not save
 
@@ -63,18 +65,20 @@ def task_line(task: Path, room=140) -> str:
     return line if len(line) <= room else line[:room - 1] + "…"
 
 
-def tasks() -> list[tuple[Path, Path]]:
-    return [(T.PROJECTS / p, T.PROJECTS / p / "tasks" / t) for p, t in S.all_tasks()]
-
-
-def status() -> str:
-    listing, out, last = S.listing(), [], None
-    limit = T.config().get("limits", {}).get("replace_at", 80)
+def status(everything=False) -> str:
+    import cos as K
+    listing, out = S.listing(), []
+    limit = T.limit("replace_at")
     live = [s for s in listing["sessions"] if s["pane"]]
-    for project, task in tasks():
-        if project != last:
-            out += ["" if out else None, f"{project.name}: {project_goal(project) or T.GOAL_UNSET}"]
-            last = project
+    folders, all_tasks = T.projects(), T.tasks()
+    names, recent = (list(folders), list(all_tasks)) if everything else T.shown({(s["project"], s["task"]) for s in live})
+    rows = [(n, key) for n in names if n != T.COS for key in [None, *(k for k in recent if k[0] == n)]]
+    for name, key in rows:
+        project = folders[name]
+        if not key:
+            out += ["" if out else None, f"{name}: {project_goal(project) or T.GOAL_UNSET}"]
+            continue
+        task = all_tasks[key]
         out.append(f"  {task.name}: {task_line(task)}")
         missed = T.missed_sessions(task)
         records = T.load_sessions(task)
@@ -89,9 +93,19 @@ def status() -> str:
         ended = [m[:8] for m in missed if m not in {s["session"] for s in live}]
         if ended:
             out.append(f"    not saved, and in no known terminal: {', '.join(ended)}")
+    hidden = len(all_tasks) - len(recent)
+    waiting = K.overview()
+    if waiting:
+        out.append(f"\nWork that waits, because {limit_text()} work or the agent is busy:\n{waiting}")
+    if hidden:
+        out.append(f"\n{hidden} older task(s) are not shown: p status --all")
     if listing["problem"]:
         out.append(f"\nThe running sessions are not shown: {listing['problem']}")
     return "\n".join(x for x in out if x is not None)
+
+
+def limit_text() -> str:
+    return f"{T.limit('max_agents')} agents"
 
 
 S_NAMES = {"blocked": "waits for you", "done": "idle"}
@@ -107,7 +121,7 @@ def find(words: list[str], project: str) -> dict:
         found = [s for s in live if words[0] == s["pane"] or (len(words[0]) >= 6 and s["session"].startswith(words[0]))]
         if len(found) == 1:
             return found[0]
-        words = [project, words[0]]
+        words = [T.COS if words[0] == T.COS else project, words[0]]
     found = [s for s in live if [s["project"], s["task"]] == words]
     if not found:
         raise Refused(f"No running session: {' '.join(w for w in words if w)}")
@@ -161,9 +175,13 @@ def save(s: dict, task: Path) -> None:
             raise Refused(f"The state is not saved, so the session was not ended.\n{(r.stdout + r.stderr).strip()[-600:]}")
 
 
-def end(s: dict, seconds: float) -> None:
+def end(s: dict, seconds: float, agreed=True, close=True) -> None:
+    """`agreed`: the user knows about it, so a talk of the user with this agent does not stop it."""
     if s["pane"] == os.environ.get("HERDR_PANE_ID"):
         raise Refused("A session cannot end itself. Run this in another terminal.")
+    import cos as K
+    if not agreed and K.user_talks(s):
+        raise Refused("The user talks to this agent directly. Ask the user first, and then use --user-agreed.")
     if s["agent"] not in TOOLS or not s["session"] or not s["task"]:
         raise Refused("This session has no saved messages or no task, so its state cannot be checked. End it in its terminal.")
     if not wait(s, seconds, idle):
@@ -171,22 +189,23 @@ def end(s: dict, seconds: float) -> None:
     left = S.unfinished(s["pane"])
     if left:
         raise Refused(f"The terminal shows text that is not sent, or an open menu, so the session was not ended: “{left[:200]}”")
-    task = T.PROJECTS / s["project"] / "tasks" / s["task"]
+    task = T.tasks()[s["project"], s["task"]]
     save(s, task)
     # The sandbox of Codex lets the agent write these files, but not commit them.
-    T.commit(task.parent.parent, [task / n for n in ("TASK.md", "candidates.md", "sessions.json")], f"Update task {task.name}")
+    T.commit(T.projects()[s["project"]], [task / n for n in ("TASK.md", "candidates.md", "sessions.json")], f"Update task {task.name}")
     H.send(s["pane"], TOOLS[s["agent"]][2])
     if not wait(s, QUIT_SECONDS, lambda x: not x):
         raise Refused("The state is saved, but the agent did not end. End it in its terminal.")
-    if s["pane"] in S.opened():
+    if close and s["pane"] in S.opened():
         H.close(s["pane"])
 
 
-def replace(s: dict, seconds: float, agent: str | None, message: str) -> str:
-    task = T.PROJECTS / s["project"] / "tasks" / s["task"]
-    no_code = bool(T.load_sessions(task).get(s["session"], {}).get("no_code")) if s["task"] else False
-    end(s, seconds)
-    return S.start(s["project"], s["task"], agent or TOOLS[s["agent"]][0], message or CONTINUE, no_code)
+def replace(s: dict, seconds: float, agent: str | None, message: str, agreed=True) -> str:
+    """The new session starts in the same terminal, so the user's view stays."""
+    task = T.tasks().get((s["project"], s["task"]))
+    no_code = bool(task and T.load_sessions(task).get(s["session"], {}).get("no_code"))
+    end(s, seconds, agreed, close=False)
+    return S.start(s["project"], s["task"], agent or TOOLS[s["agent"]][0], message or CONTINUE, no_code, s["pane"])
 
 
 # --------------------------------------------------------------------------- asking the memory
@@ -194,7 +213,7 @@ def replace(s: dict, seconds: float, agent: str | None, message: str) -> str:
 
 def ask(question: str) -> str:
     index = []
-    for project, task in tasks():
+    for task in T.tasks().values():
         ends = [r.get("end", "")[:10] for r in T.load_sessions(task).values()]
         index.append(f"{task.relative_to(T.PROJECTS)} | {max(ends, default='')} | goal: {T.one_line(T.goal_of(T.read(task / 'TASK.md')))} | {task_line(task, 200)}")
     rules = T.read(T.REPO / "lib" / "ask.md").format(projects=T.PROJECTS, history=T.HISTORY, knowledge=T.KNOWLEDGE)

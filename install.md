@@ -46,8 +46,16 @@ This repository is public. `githooks/pre-push` runs before each push and stops i
 
 # Use
 
+Talk to the CoS (chief of staff), the agent that manages all tasks. Run this in a Herdr terminal:
+
 ```bash
-p project anki-make                                   # create a project
+p cos                                                 # open the CoS, or move the view to it
+```
+
+It creates tasks, starts and replaces agents, reports their results, and moves your view to an agent when you ask. You can also do everything yourself:
+
+```bash
+p project anki-make                                   # create a project in ~/projects/<half year>
 p task anki-make fix-export --goal "Keep audio files" # create a task and open the default agent
 p task fix-export                                     # the same, from a folder inside the project
 p task anki-make fix-export --codex                   # open the same task in Codex
@@ -55,13 +63,16 @@ p task anki-make new-task --session 05aa6518          # start a task from an ear
 p task anki-make fix-export --tab "Fix the two tests" # open it in a new Herdr tab with this first message
 p task anki-make fix-export --no-code --tab "Review"  # an agent that may not change code, next to one that does
 
-p status                                              # every project, task and running session, with its ID
+p status                                              # projects, tasks, running sessions with their IDs, and waiting work
+p status --all                                        # also those that were not used for a long time
+p show anki-make fix-export                           # move the view to this agent
+p send 05aa6518 --message "Also fix the images"       # more work for an agent that runs
 p end 05aa6518                                        # save the state of a session and end it; the task stays
 p replace anki-make fix-export --agent codex          # the same, and continue the task in a new session
 p ask "Why do we keep the audio files?"               # search all decisions, files and old sessions
 ```
 
-`config.toml` sets the default agent, and the command, model and effort of each agent. `config.local.toml` replaces them on one machine.
+`config.toml` sets the default agent, the command, model and effort of each agent, and the limits: how many agents work at the same time, when a full session is replaced, and how long lists show a project or task. `config.local.toml` replaces them on one machine.
 
 | Claude Code | Codex | What it does |
 |---|---|---|

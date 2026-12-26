@@ -11,11 +11,12 @@ FAKE = test_sessions.FAKE.replace('''elif a[1] != "get":
 elif a[1] != "get":
     log()
     if a[1] == "prompt" and a[3] == "/exit" and not (here / "stays").exists():
-        (here / "agents").write_text("[]")
-''')
+        left = [x for x in json.loads((here / "agents").read_text()) if x["pane_id"] != a[2]]
+        (here / "agents").write_text(json.dumps(left))
+''').replace('("w1:p1", "w1:p2")', '("w1:p1", "w1:p2", "w1:p9")')
 
 
-class TestManage(test_sessions.PageBase):
+class ManageBase(test_sessions.PageBase):
     agents = test_sessions.TestSessions.agents
     screen = test_sessions.TestSessions.screen
 
@@ -24,7 +25,7 @@ class TestManage(test_sessions.PageBase):
         fake = self.home / "herdr"
         fake.write_text(FAKE)
         fake.chmod(0o755)
-        self.env.update(HERDR_BIN_PATH=str(fake), HERDR_START_SECONDS="0.5", AGENTIC_POLL_SECONDS="0.05", AGENTIC_QUIET_SECONDS="0.2")
+        self.env.update(HERDR_BIN_PATH=str(fake), HERDR_START_SECONDS="0.5", AGENTIC_POLL_SECONDS="0.05", AGENTIC_QUIET_SECONDS="0.2", AGENTIC_NO_WATCH="1")
         self.agents(("w1:p1", "claude", "idle"))
         self.screen("")
         self.make_task()
@@ -47,6 +48,8 @@ class TestManage(test_sessions.PageBase):
         f = self.home / "log"
         return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
 
+
+class TestManage(ManageBase):
     def test_status(self):
         d = self.home / "data/agentic-code/context"
         d.mkdir(parents=True)
@@ -95,7 +98,7 @@ class TestManage(test_sessions.PageBase):
 
     def test_replace(self):
         self.answer()
-        self.assertIn("The new session is in terminal w1:p2", self.p("replace", "demo", "one", "--agent", "codex"))
+        self.assertIn("The new session is in terminal w1:p1", self.p("replace", "demo", "one", "--agent", "codex"))
         run = next(c for c in self.calls() if c[:2] == ["pane", "run"])[3]
         self.assertIn("task demo one --agent codex --message-file", run)
         out = self.p("task", "demo", "one", "--no-open", "--message-file", run.split()[-1])

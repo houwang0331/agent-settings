@@ -79,13 +79,13 @@ textarea { min-height: 64px; resize: vertical; }
 #side .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding: 20px 12px 10px; }
 #side .top a { color: var(--muted); }
 #list summary { padding: 6px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; }
-#list summary:hover, #list a:hover { background: var(--card); }
+#list summary:hover, #list a:hover, #cos a:hover { background: var(--card); }
 #list details[open] > summary .dot { display: none; }
 #list h3 { display: flex; align-items: center; justify-content: space-between; margin: 6px 12px 2px 24px; font-size: 14px; font-weight: 700; color: #0abab5; }
-#list a { display: block; margin-left: 12px; padding: 6px 12px; border-radius: 8px; color: inherit; text-decoration: none; }
-#list a[aria-current] { background: var(--accent-soft); }
-#list a b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
-#list a small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+#list a, #cos a { display: block; margin-left: 12px; padding: 6px 12px; border-radius: 8px; color: inherit; text-decoration: none; }
+#list a[aria-current], #cos a[aria-current] { background: var(--accent-soft); }
+#list a b, #cos a b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+#list a small, #cos a small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .start { width: 32px; height: 28px; padding: 0; font-size: 18px; line-height: 1; color: var(--muted); }
 .start:hover { color: var(--accent); }
 @media (hover: none) { .start { width: 44px; height: 36px; } }
