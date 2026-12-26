@@ -109,6 +109,16 @@ class SaveSessionsTest(unittest.TestCase):
                                 "message": {"id": "last", "content": [{"type": "text", "text": "New answer"}]}}) + "\n")
         self.assertEqual(len(self.events(A.save_session(log, self.root, "claude", "New answer"))), n + 1)
 
+    def test_compact_summary_is_not_a_prompt(self):
+        log = claude_fixture(self.base)
+        for n, content in enumerate(["Summary: use tar", [{"type": "text", "text": "Summary: use tar"}]]):
+            with open(log, "a") as f:
+                f.write(jl({"type": "user", "uuid": f"c{n}", "timestamp": "2026-11-07T10:00:05Z", "isCompactSummary": True,
+                            "message": {"role": "user", "content": content}}))
+        ev = self.events(A.save_session(log, self.root))
+        self.assertEqual(sum(e["kind"] == "prompt" for e in ev), 1)
+        self.assertEqual([e["input"]["summary"] for e in ev if e["name"] == "user:compact-summary"], ["Summary: use tar"] * 2)
+
     def test_claude(self):
         res = A.save_session(claude_fixture(self.base), self.root)
         self.assertEqual(res["tool"], "claude")

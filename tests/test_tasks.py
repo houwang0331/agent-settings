@@ -56,12 +56,14 @@ class Base(unittest.TestCase):
         return self.run_script("bin/task.py", *args, cwd=self.task, **k)
 
     def session(self, sid, lines, cwd=None):
-        """lines: (second, role, text). Written as a native Claude Code log."""
+        """lines: (second, role, text). Written as a native Claude Code log. The role "summary" is the summary after a compact."""
         d = self.home / ".claude" / "projects" / "x"
         d.mkdir(parents=True, exist_ok=True)
         with open(d / f"{sid}.jsonl", "a") as f:
             for sec, role, text in lines:
+                compact, role = role == "summary", "user" if role == "summary" else role
                 f.write(json.dumps({"type": role, "uuid": f"{sid}{sec}{text[:20]}", "cwd": str(cwd or self.task),
+                                    **({"isCompactSummary": True} if compact else {}),
                                     "timestamp": f"2026-12-01T10:{sec // 60:02d}:{sec % 60:02d}Z",
                                     "message": {"id": f"m{sec}", "content": text if role == "user"
                                                 else [{"type": "text", "text": text}]}}) + "\n")
@@ -191,6 +193,17 @@ class TestUpdate(Base):
         self.assertNotIn("use zip", out)
         self.apply({"type": "D", "text": "Use tar.", "replaces": "D1"})
         self.assertIn("| Replaces D1. Use tar.", (self.task / "TASK.md").read_text())
+
+    def test_compact_summary_is_not_from_the_user(self):
+        self.make_task()
+        self.session(SID, [(1, "user", "use zip"), (2, "assistant", "half"), (3, "summary", "The user wants tar"), (4, "assistant", "rest")])
+        out = self.cli("pending")
+        self.assertIn("USER: use zip", out)
+        self.assertIn("AGENT: rest", out)
+        self.assertNotIn("wants tar", out)
+        self.apply({"type": "D", "text": "Use zip.", "session": SID[:8], "ts": "2026-12-01T10:00:01Z"})
+        self.session(SID, [(5, "summary", "The user wants tar")])
+        self.assertIn("NOTHING NEW", self.cli("pending"))
 
     def test_bad_entry_changes_nothing(self):
         self.make_task()
