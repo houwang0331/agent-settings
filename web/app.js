@@ -17,7 +17,9 @@ const drafts = new Map(); // the words typed for each session
 const sent = new Map(); // messages that are sent, but not in the history yet, for each session
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const open = () => list.sessions.find((s) => s.id === openId || (s.pane && s.pane === openId)); // the ID changes when a new session answers first
+const COS = "cos"; // the project, the task and the address of the agent that manages all tasks
+const cos = () => list.sessions.find((s) => s.project === COS && s.pane); // the page follows it when its session is replaced
+const open = () => (openId === COS && cos()) || list.sessions.find((s) => s.id === openId || (s.pane && s.pane === openId)); // the ID changes when a new session answers first
 const shownView = (s) => (!s?.pane ? "chat" : !s.session ? "terminal" : view || (s.status === "blocked" ? "terminal" : "chat"));
 
 // ---------------------------------------------------------------- the list
@@ -29,12 +31,17 @@ function link(s) {
 }
 
 function drawList() {
-  const all = list.sessions.filter((s) => s.pane); // the running sessions, sorted by their start, the newest first
-  drawTree("", all, list.tasks, link, (project, task) => el("button", { type: "button", className: "start", title: "Start a session",
+  const running = list.sessions.filter((s) => s.pane); // sorted by their start, the newest first
+  const all = running.filter((s) => s.project !== COS);
+  const boss = cos();
+  $("cos").replaceChildren(row(`/?${COS}`, openId === COS || (boss && boss === open()), () => (boss ? go(COS) : startForm(COS, COS)),
+    el("b", {}, boss?.needs ? dot("Needs you") : "", "CoS"),
+    el("small", {}, boss ? `Manages your tasks · ${boss.agent} · ${boss.needs && boss.status !== "blocked" ? "New response" : STATES[boss.status] || boss.status}` : "Not running. Start it here.")));
+  drawTree("", all, list.tasks.filter(([project]) => project !== COS), link, (project, task) => el("button", { type: "button", className: "start", title: "Start a session",
     ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
-  const needs = all.filter((s) => s.needs).length;
+  const needs = running.filter((s) => s.needs).length;
   document.title = `${needs ? `(${needs}) ` : ""}${open()?.title || "Sessions"}`;
 }
 
@@ -52,10 +59,10 @@ function drawSession() {
       openId ? el("p", { className: "empty" }, el("button", { type: "button", onclick: () => go("") }, "All sessions")) : "");
     return;
   }
-  $("title").textContent = s.title;
+  $("title").textContent = s.project === COS ? "CoS" : s.title;
   $("state").textContent = STATES[s.status] || s.status;
   $("state").className = s.status === "blocked" ? "waiting" : "";
-  $("where").textContent = ` · ${[s.project, s.task].filter(Boolean).join(" / ") || "Other"} · ${s.agent}`;
+  $("where").textContent = ` · ${s.project === COS ? "Manages your tasks" : [s.project, s.task].filter(Boolean).join(" / ") || "Other"} · ${s.agent}`;
   $("views").hidden = !(s.pane && s.session);
   $("to-chat").setAttribute("aria-pressed", now === "chat");
   $("to-terminal").setAttribute("aria-pressed", now === "terminal");
@@ -73,11 +80,27 @@ function bubble(text, note = "") {
   return el("div", { className: "mine" }, text, note ? el("small", {}, note) : "");
 }
 
+/** A message that the CoS or a script sent to the agent. It is closed, because the user did not write it. */
+function fromOther(m) {
+  const text = m.text.replace(/^\s*\[from \w+\]\s*/, "");
+  return el("details", { className: "other" }, el("summary", {}, `${m.by === "COS" ? "From the CoS" : "From a script"}: ${text.split("\n")[0].slice(0, 90)}`),
+    markdown(text).body);
+}
+
+/** Makes a link of each \`project/task\` that has a session. */
+function linkTasks(body) {
+  for (const code of body.querySelectorAll(":not(pre) > code")) {
+    const s = list.sessions.find((x) => x.pane && x.task && `${x.project}/${x.task}` === code.textContent);
+    if (s) code.replaceWith(row(`/?${s.id}`, false, () => go(s.id), code.textContent));
+  }
+  return body;
+}
+
 function response(m) {
   const copyAll = el("button", { type: "button", onclick: () => copy(m.text, copyAll) }, "Copy");
   return el("article", { className: "card" }, el("p", { className: "meta" }, el("span", {}, time(m.ts)), copyAll),
     m.earlier.length ? el("details", {}, el("summary", {}, `${m.earlier.length} earlier message${m.earlier.length === 1 ? "" : "s"} of this turn`),
-      ...m.earlier.map((t) => markdown(t).body)) : "", markdown(m.text).body);
+      ...m.earlier.map((t) => markdown(t).body)) : "", linkTasks(markdown(m.text).body));
 }
 
 /** Gives the box these children, and leaves the ones that it has in their place. Moving one would remove the user's text selection. */
@@ -107,7 +130,7 @@ function drawChat(s) {
   drawnChat = new Map();
   for (const m of chat.messages) {
     const key = `${m.role} ${m.ts} ${m.text.length}`;
-    drawnChat.set(key, old.get(key) || (m.role === "user" ? bubble(m.text) : response(m)));
+    drawnChat.set(key, old.get(key) || (m.role !== "user" ? response(m) : m.by === "COS" || m.by === "SCRIPT" ? fromOther(m) : bubble(m.text)));
   }
   const last = chat.messages.at(-1);
   const waiting = (sent.get(s.pane) || []).filter((m) => !last || Date.parse(m.at) > Date.parse(last.ts));
@@ -323,7 +346,7 @@ async function startForm(project, task) {
   const problem = el("pre", { className: "warn", role: "alert", hidden: !error }, error || "");
   const buttons = agents.map((a) => el("button", { type: "button", className: "agent", onclick: () => start(a) }, el("b", {}, a.title), el("small", {}, a.detail)));
   const cancel = el("button", { type: "button", onclick: () => go("") }, "Cancel");
-  const card = el("div", { className: "card" }, el("h1", {}, "Start a session"), el("p", {}, `${project} / ${task}`), ...buttons, problem, cancel);
+  const card = el("div", { className: "card" }, el("h1", {}, "Start a session"), el("p", {}, project === COS ? "The CoS manages all your tasks" : `${project} / ${task}`), ...buttons, problem, cancel);
   $("stage").replaceChildren(card);
 
   async function start(agent) {
@@ -344,7 +367,7 @@ async function startForm(project, task) {
       problem.textContent = answer.error;
       problem.hidden = false;
       buttons.forEach((b) => { b.disabled = false; });
-    } else go(answer.pane);
+    } else go(project === COS ? COS : answer.pane);
   }
 }
 
@@ -410,7 +433,13 @@ async function listen() {
       if (news.chat) chat = news.chat;
       if (news.screen) screen = news.screen;
       if (news.list) {
+        const before = open()?.session;
         list = news.list;
+        if (before && open()?.session !== before && openId === COS) { // a new session of the CoS starts with an empty chat
+          chat = screen = null;
+          drawnChat = new Map();
+          $("chat").replaceChildren();
+        }
         drawList();
       }
       if (news.list || news.chat) drawSession();

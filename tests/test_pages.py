@@ -69,7 +69,7 @@ class TestPages(PageBase):
         self.assertEqual(files, {"report.md": ("demo", "one", "outputs/deep", 0, False), "TASK.md": ("demo", "one", "", 2, False),
                                  "RULES.md": ("demo", "one", "", 1, False), "DESIGN.md": ("demo", "one", "~/wt/code", 0, True),
                                  "loose.md": ("", "", "~", 0, True)})
-        self.assertEqual((d["pages"][0]["title"], d["tasks"]), ("report.md", [["demo", "one"]]))
+        self.assertEqual((d["pages"][0]["title"], d["tasks"]), ("report.md", [["demo", ""], ["demo", "one"]]))
         self.assertEqual(json.loads(self.http(f"/api/pages/{d['pages'][0]['id']}")[1])["text"], "# Text")
         self.stop("Changed.", self.wrote(report))  # the file is listed once when an agent also writes it
         self.assertEqual(len(self.pages()), 5)

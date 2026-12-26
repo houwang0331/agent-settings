@@ -24,7 +24,8 @@ def main_clone(path: str, cwd: str) -> Path | None:
         parts = p.relative_to(T.REPOS.resolve()).parts
     except ValueError:
         return None
-    clone = T.REPOS.resolve() / parts[0] if parts else None
+    n = 2 if parts and T.HALF_YEAR.match(parts[0]) else 1
+    clone = T.REPOS.resolve().joinpath(*parts[:n]) if len(parts) >= n else None
     return clone if clone and (clone / ".git").is_dir() and ".git" not in parts else None
 
 

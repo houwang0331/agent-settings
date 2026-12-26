@@ -11,11 +11,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SID = "11111111-2222-3333-4444-555555555555"
 SID2 = "66666666-2222-3333-4444-555555555555"
+HALF = f"{datetime.now().year}H{1 if datetime.now().month < 7 else 2}"
 
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # a background save can still write there
         self.home = Path(self.tmp.name).resolve()
         (self.home / "projects").mkdir()
         (self.home / "repos").mkdir()
@@ -47,6 +48,7 @@ class Base(unittest.TestCase):
         return r.stdout + ("" if ok else r.stderr)
 
     def make_task(self, *extra):
+        (self.home / "projects/demo").mkdir(exist_ok=True)  # an existing folder stays where it is
         self.run_script("bin/p", "project", "demo")
         return self.run_script("bin/p", "task", "demo", "one", "--goal", "Fix it", "--no-open", *extra)
 
@@ -68,6 +70,11 @@ class Base(unittest.TestCase):
         out = self.run_script("hooks/task_hook.py", *args, "--tool", "claude",
                               stdin=json.dumps({"session_id": sid, "cwd": str(cwd or self.task)}))
         return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    def guard(self, tool, cwd=None, **inp):
+        out = self.run_script("hooks/guard_hook.py", stdin=json.dumps(
+            {"tool_name": tool, "tool_input": inp, "cwd": str(cwd or self.home)}))
+        return out
 
     def log(self):
         return subprocess.run(["git", "-C", str(self.home / "projects/demo"), "log", "--format=%s"],
@@ -104,11 +111,44 @@ class TestP(Base):
             self.assertIn(f"Create task {name}", self.log())
         self.run_script("bin/p", "project", "other")
         self.run_script("bin/p", "task", "other", "four", "--no-open", cwd=self.task)
-        self.assertTrue((self.home / "projects/other/tasks/four/TASK.md").is_file())
+        self.assertTrue((self.home / "projects" / HALF / "other/tasks/four/TASK.md").is_file())
         plain = self.home / "projects" / "plain"
         plain.mkdir()
         for cwd in (self.home, plain):
             self.assertIn("is not in a project", self.run_script("bin/p", "task", "five", cwd=cwd, ok=False))
+
+    def test_half_year_folders(self):
+        old = self.home / "projects/2020H1/first"
+        (old / "tasks").mkdir(parents=True)
+        self.run_script("bin/p", "project", "first")
+        self.assertTrue((old / "AGENTS.md").is_file(), "a project never moves")
+        self.assertFalse((self.home / "projects" / HALF).exists())
+        self.assertIn(f"cd {old}/tasks/a &&", self.run_script("bin/p", "task", "first", "a", "--goal", "G", "--no-open"))
+        self.assertIn("first/a", self.hook("start", "task", cwd=old / "tasks/a"))
+        self.assertIn("Tasks: a.", self.hook("start", "task", cwd=old))
+        self.assertEqual(self.hook("start", "task", cwd=old.parent), "")
+        self.assertIn("belongs to the agent", self.run_script("bin/p", "project", "cos", ok=False))
+        repo = self.home / "repos/2020H1/app"
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=self.env)
+        self.assertIn(f"main clone {repo}", self.guard("Edit", file_path=str(repo / "a.txt")))
+        self.assertFalse(self.guard("Edit", file_path=str(repo.parent / "a.txt")))
+        self.run_script("bin/worktree.py", "app", cwd=old / "tasks/a")
+        self.assertTrue((self.home / "wt/app/first-a").is_dir())
+
+    def test_old_tasks_are_hidden(self):
+        self.make_task()
+        self.run_script("bin/p", "project", "other")
+        self.run_script("bin/p", "task", "other", "two", "--goal", "Go", "--no-open")
+        for days, shown, project in ((29, True, True), (31, False, True), (101, False, False)):
+            when = time.time() - days * 86400
+            os.utime(self.task / "TASK.md", (when, when))
+            out = self.run_script("bin/p", "status")
+            self.assertEqual(("  one:" in out, "demo:" in out, "older task" in out), (shown, project, not shown), days)
+        self.assertIn("  one:", self.run_script("bin/p", "status", "--all"))
+        self.session(SID, [(1, "user", "hello")])
+        self.hook("record")  # a new session makes the task recent
+        self.assertIn("  one:", self.run_script("bin/p", "status"))
 
     def test_refuses(self):
         self.run_script("bin/p", "project", "Bad Name", ok=False)
@@ -361,11 +401,6 @@ class TestHooks(Base):
         self.make_task()
         (self.task / "sessions.json").write_text("{broken")
         self.assertIn("start hook failed", self.hook("start", "task"))
-
-    def guard(self, tool, cwd=None, **inp):
-        out = self.run_script("hooks/guard_hook.py", stdin=json.dumps(
-            {"tool_name": tool, "tool_input": inp, "cwd": str(cwd or self.home)}))
-        return bool(out)
 
     def test_guard(self):
         repo = self.home / "repos" / "app"

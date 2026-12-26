@@ -61,11 +61,12 @@ def render(data, now):
 
 
 def remember(data):
-    """Save the size of the context for `p status`. Only the status line gets it from Claude Code."""
+    """Save the size of the context and the usage limits for `p status` and the script that watches the agents. Only the status line gets it from Claude Code."""
     ctx, sid = data.get("context_window") or {}, data.get("session_id") or ""
     if not ctx.get("context_window_size") or not sid.replace("-", "").isalnum():
         return
-    text = json.dumps({"used": ctx.get("total_input_tokens") or 0, "size": ctx["context_window_size"]})
+    limits = [[x.get("used_percentage") or 0, x.get("resets_at") or 0] for x in (data.get("rate_limits") or {}).values() if isinstance(x, dict)]
+    text = json.dumps({"used": ctx.get("total_input_tokens") or 0, "size": ctx["context_window_size"], "limits": limits})
     f = DATA / f"{sid}.json"
     if not f.exists() or f.read_text() != text:
         DATA.mkdir(parents=True, exist_ok=True)

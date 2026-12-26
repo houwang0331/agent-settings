@@ -69,6 +69,22 @@ def start(folder: str, title: str, group: str, near: str, command: str) -> str:
     where = ["tab", "create", "--workspace", workspace, "--label", title] if workspace else ["workspace", "create", "--label", group]
     pane = json.loads(_run(*where, "--cwd", folder, "--no-focus"))["result"]["root_pane"]["pane_id"]
     _run("pane", "run", pane, command)
+    return _started(pane)
+
+
+def run(pane: str, command: str) -> bool:
+    """Start an agent in an old terminal, where an agent ended and the shell is back. False if the terminal is gone."""
+    try:
+        _run("pane", "get", pane)
+    except Problem as e:
+        if "not_found" in e.code:
+            return False
+        raise
+    _run("pane", "run", pane, command)
+    return bool(_started(pane))
+
+
+def _started(pane: str) -> str:
     end = time.time() + START_SECONDS
     while time.time() < end:
         time.sleep(0.3)
@@ -79,6 +95,11 @@ def start(folder: str, title: str, group: str, near: str, command: str) -> str:
                 raise
     text = [line for line in _run("pane", "read", pane, "--source", "visible").splitlines() if line.strip()]
     raise Problem("The agent did not start. The new terminal shows:\n" + "\n".join(text[-8:]))
+
+
+def focus(target: str) -> None:
+    """Move the user's view to this agent."""
+    _run("agent", "focus", _agent(target))
 
 
 def close(pane: str) -> None:

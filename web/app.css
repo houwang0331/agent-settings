@@ -5,6 +5,9 @@
 .waiting { font-weight: 600; }
 
 #side { overflow-y: auto; border-right: 1px solid var(--line); padding: 0 8px 24px; }
+#cos { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+#cos a { margin-left: 0; }
+#cos a b { font-weight: 600; }
 #phone { margin-left: auto; padding: 2px 10px; font-size: 14px; }
 #problem { margin: 0 12px 10px; font-size: 14px; }
 
@@ -27,6 +30,7 @@
 #chat .mine { width: fit-content; max-width: min(640px, 88%); margin-right: max(0px, calc((100% - 820px) / 2)); padding: 8px 14px; border-radius: 14px;
   background: var(--accent-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 #chat .mine small { display: block; color: var(--muted); }
+#chat details.other { padding: 8px 14px; border: 1px dashed var(--line); border-radius: 14px; }
 #chat .card { padding: 16px 22px; }
 #chat .meta { align-items: center; margin-bottom: 8px; font-size: 13px; }
 #chat .meta button { margin-left: auto; padding: 2px 10px; }

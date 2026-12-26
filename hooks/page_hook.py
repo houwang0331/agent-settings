@@ -29,6 +29,8 @@ def message(payload: dict, tool: str) -> str:
     if sid and H.TARGET.match(pane) and os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") != "0":
         S.link(pane, sid, tool)
     if payload.get("hook_event_name") == "SessionStart":
+        import cos
+        cos.ensure_watch()
         return ""
     reply = payload.get("last_assistant_message") or ""
     cwd = payload.get("cwd") or os.getcwd()

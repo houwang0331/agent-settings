@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Create projects and tasks, and open an agent in a task.
 
-  p project <name>                     create a project in ~/projects
+  p project <name>                     create a project in ~/projects/<half year>, such as 2026H2
+  p cos                                open the CoS, the agent that manages all tasks, or move the view to it
   p task [project] <task> [options]    create the task if it is new, then open the agent in it
   p status                             show every project, task and running session
   p end <session>                      save the state of a session and end it; the task stays
   p replace <session> [options]        the same, and start a new session in the task
+  p send <session> --message "<text>"  give more work to an agent that runs
+  p show <session>                     move the view to this agent
   p ask "<question>"                   search the saved work, and answer in a few sentences
 
 Without a project, `p task` uses the project that contains the current folder.
@@ -14,6 +17,7 @@ A session is its ID from `p status`, or [project] <task> if only one session of 
 import argparse
 import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,9 +50,11 @@ def make(path: Path, text: str, made: list) -> None:
 
 
 def new_project(name: str) -> Path:
-    project = T.PROJECTS / T.check_name("project", name)
+    project = T.new_place(T.PROJECTS, T.check_name("project", name))
+    if name == T.COS:
+        raise SystemExit("This name belongs to the agent that manages the tasks. Open it with: p cos")
     if (project / ".git").exists() and not (project / "tasks").is_dir():
-        raise SystemExit(f"{project} is already a code repository. Move the code to {T.REPOS / name} first.")
+        raise SystemExit(f"{project} is already a code repository. Move the code to {T.new_place(T.REPOS, name)} first.")
     made = []
     (project / "tasks").mkdir(parents=True, exist_ok=True)
     if not (project / ".git").exists():
@@ -67,8 +73,8 @@ def new_project(name: str) -> Path:
 def find_project(name: str | None) -> Path:
     """The named project, or the one that contains the current folder."""
     if name:
-        project = T.PROJECTS / T.check_name("project", name)
-        if not (project / "tasks").is_dir():
+        project = T.projects().get(T.check_name("project", name))
+        if not project or name == T.COS:
             raise SystemExit(f"No project '{name}'. Create it with: p project {name}")
         return project
     project, _ = T.locate(Path.cwd())
@@ -108,6 +114,14 @@ def add_session(project: Path, task: Path, sid: str) -> None:
     print(f"Added session {found[0]}: {T.commit(project, [task / 'sessions.json'], f'Add session to task {task.name}')}")
 
 
+def first_message(path: str) -> str:
+    """The first message, from the file that --tab wrote"""
+    text = T.read(Path(path)) if path else ""
+    if path:
+        Path(path).unlink(missing_ok=True)
+    return text
+
+
 def agent_command(project: Path, task: Path, agent: str | None, message="") -> list[str]:
     try:
         agents = T.agents()
@@ -129,7 +143,7 @@ def agent_command(project: Path, task: Path, agent: str | None, message="") -> l
                 else ["-c", f'model_reasoning_effort="{opts["effort"]}"'])
     if agent == "codex":
         cmd += ["--sandbox", "workspace-write"]  # in a new project, Codex refuses to start with --add-dir without this
-    folders = [project, T.DATA]
+    folders = [project, T.DATA] if project != task else [T.DATA]
     for line in T.read(task / "worktrees.txt").splitlines():
         if line.strip() and Path(line.strip()).is_dir():
             folders.append(Path(line.strip()))
@@ -142,45 +156,104 @@ def agent_command(project: Path, task: Path, agent: str | None, message="") -> l
 
 def signed(message: str) -> str:
     """Mark a message that an agent sends, so that nobody takes it for the user's words."""
-    by_agent = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID")
-    return f"[from CoS] {message}" if message and by_agent and T.sender(message) == "USER" else message
+    import cos as K
+    return f"[from CoS] {message}" if message and K.by_agent() and T.sender(message) == "USER" else message
+
+
+def open_cos(a) -> None:
+    import cos as K
+    import herdr as H
+    try:
+        now = K.running()
+        if now:
+            H.focus(now["pane"])
+            print(f"The CoS runs in terminal {now['pane']}")
+            return
+    except H.Problem as e:
+        raise SystemExit(str(e))
+    if not a.no_open and not H.TARGET.match(os.environ.get("HERDR_PANE_ID", "")):
+        raise SystemExit("Open the CoS in a Herdr terminal, because it starts the other agents there.")
+    folder = K.make_folder()
+    os.environ["AGENTIC_NO_CODE"] = "1"
+    K.ensure_watch()
+    run_agent(folder, agent_command(folder, folder, a.agent or K.choose_agent(), first_message(a.message_file)), a.no_open)
+
+
+def run_agent(folder: Path, cmd: list[str], only_print: bool) -> None:
+    if only_print:
+        print(f"cd {shlex.quote(str(folder))} && {shlex.join(cmd)}")
+        return
+    os.chdir(folder)
+    os.environ["PWD"] = str(folder)
+    sys.stdout.flush()
+    try:
+        os.execvp(cmd[0], cmd)
+    except FileNotFoundError:
+        raise SystemExit(f"'{cmd[0]}' is not installed")
 
 
 def open_tab(project: Path, task: Path, a) -> None:
+    import cos as K
     import herdr as H
     import sessionlib as S
     try:
         records = T.load_sessions(task)
-        other = [s for s in S.listing()["sessions"] if s["pane"] and (s["project"], s["task"]) == (project.name, task.name)
+        sessions = S.listing()["sessions"]
+        K.ensure_watch()
+        other = [s for s in sessions if s["pane"] and (s["project"], s["task"]) == (project.name, task.name)
                  and not records.get(s["session"], {}).get("no_code")]
         if other and not a.no_code:
             raise SystemExit(f"A session that may change code already runs in this task ({other[0]['session'][:8] or other[0]['pane']}). "
-                             "Use --no-code for work that changes no code, or another task.")
-        pane = S.start(project.name, task.name, a.agent or next(iter(T.agents())), signed(a.tab), a.no_code)
+                             "Give it more work with `p send`, use --no-code for work that changes no code, or use another task.")
+        if K.by_agent() and K.busy(sessions) >= T.limit("max_agents"):  # a session that the user opens never waits
+            K.add(project=project.name, task=task.name, agent=a.agent, message=signed(a.tab), no_code=a.no_code)
+            print(f"{K.busy(sessions)} agents work now, so this work waits. A script starts it when a place is free.")
+            return
+        pane = S.start(project.name, task.name, a.agent or K.choose_agent(), signed(a.tab), a.no_code)
     except (H.Problem, ValueError) as e:
         raise SystemExit(str(e))
     print(f"Started in terminal {pane}")
 
 
+def replace_later(a, s: dict) -> None:
+    """An agent replaces its own session: another process does it when the agent is finished with its reply."""
+    env = {k: v for k, v in os.environ.items() if k != "HERDR_PANE_ID"}
+    command = [sys.executable, __file__, "replace", s["pane"], "--user-agreed", "--message", signed(a.message)]
+    subprocess.Popen(command + (["--agent", a.agent] if a.agent else []), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True, env=env)
+    print("This session is saved and replaced after your reply. Finish your reply now.")
+
+
 def manage(a) -> None:
     import background as B
+    import cos as K
     import herdr as H
     import manage as M
     try:
         if a.cmd == "status":
-            print(M.status())
+            print(M.status(a.all))
         elif a.cmd == "ask":
             print(M.ask(a.question))
         else:
             here, _ = T.locate(Path.cwd())
             s = M.find(a.session, here.name if here else "")
-            if a.cmd == "end":
-                M.end(s, a.wait)
+            agreed = getattr(a, "user_agreed", False) or not K.by_agent()
+            if a.cmd == "show":
+                H.focus(s["pane"])
+                print(f"The view shows {s['project']}/{s['task']} now")
+            elif a.cmd == "send":
+                K.ensure_watch()
+                print(K.give(s, signed(a.message), agreed))
+            elif a.cmd == "end":
+                M.end(s, a.wait, agreed)
                 print(f"Saved and ended: {s['session'][:8]}")
             else:
                 if a.agent and a.agent not in T.agents():
                     raise SystemExit(f"No agent '{a.agent}' in config.toml")
-                pane = M.replace(s, a.wait, a.agent, signed(a.message))
+                if s["pane"] == os.environ.get("HERDR_PANE_ID"):
+                    replace_later(a, s)
+                    return
+                pane = M.replace(s, a.wait, a.agent, signed(a.message), agreed)
                 print(f"Saved and ended: {s['session'][:8]}. The new session is in terminal {pane}")
     except (M.Refused, H.Problem, B.Failed, ValueError) as e:
         raise SystemExit(str(e))
@@ -204,11 +277,26 @@ def main() -> None:
     s.add_argument("--no-code", action="store_true", help="the agent may not change code; it can work next to one that does")
     s.add_argument("--tab", metavar="MESSAGE", help="open the agent in a new Herdr tab and give it this first message")
     s.add_argument("--message-file", help=argparse.SUPPRESS)  # the first message, written by --tab
-    sub.add_parser("status", help="show every project, task and running session")
+    s = sub.add_parser("status", help="show the projects, tasks and running sessions")
+    s.add_argument("--all", action="store_true", help="also show projects and tasks that were not used for a long time")
+    s = sub.add_parser("cos", help="open the agent that manages all tasks, or move the view to it")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--claude", dest="agent", action="store_const", const="claude")
+    g.add_argument("--codex", dest="agent", action="store_const", const="codex")
+    g.add_argument("--agent", metavar="NAME", help="an agent from config.toml")
+    s.add_argument("--no-open", action="store_true", help="print the agent command and do not run it")
+    s.add_argument("--message-file", help=argparse.SUPPRESS)
+    s = sub.add_parser("show", help="move the view to an agent")
+    s.add_argument("session", nargs="+", help="its ID, or [project] <task>")
+    s = sub.add_parser("send", help="give more work to an agent that runs")
+    s.add_argument("session", nargs="+", help="its ID, or [project] <task>")
+    s.add_argument("--message", required=True)
+    s.add_argument("--user-agreed", action="store_true", help="the user said that the talk with this agent is finished")
     for name, text in (("end", "save the state of a session and end it"), ("replace", "end a session and start a new one in its task")):
         s = sub.add_parser(name, help=text)
         s.add_argument("session", nargs="+", help="its ID, or [project] <task>")
         s.add_argument("--wait", type=float, default=600, metavar="SECONDS", help="how long the agent may finish its reply (default 600)")
+        s.add_argument("--user-agreed", action="store_true", help="the user said that this may be done during a talk with the agent")
         if name == "replace":
             s.add_argument("--agent", metavar="NAME", help="an agent from config.toml; default: the same as before")
             s.add_argument("--message", default="", help="the first message for the new session")
@@ -218,6 +306,9 @@ def main() -> None:
 
     if a.cmd == "project":
         new_project(a.name)
+        return
+    if a.cmd == "cos":
+        open_cos(a)
         return
     if a.cmd != "task":
         manage(a)
@@ -230,23 +321,10 @@ def main() -> None:
     if a.tab is not None:
         open_tab(project, task, a)
         return
-    message = ""
-    if a.message_file:
-        message = T.read(Path(a.message_file))
-        Path(a.message_file).unlink(missing_ok=True)
-    cmd = agent_command(project, task, a.agent, message)
+    cmd = agent_command(project, task, a.agent, first_message(a.message_file))
     if a.no_code:
         os.environ["AGENTIC_NO_CODE"] = "1"
-    if a.no_open:
-        print(f"cd {shlex.quote(str(task))} && {shlex.join(cmd)}")
-        return
-    os.chdir(task)
-    os.environ["PWD"] = str(task)
-    sys.stdout.flush()
-    try:
-        os.execvp(cmd[0], cmd)
-    except FileNotFoundError:
-        raise SystemExit(f"'{cmd[0]}' is not installed")
+    run_agent(task, cmd, a.no_open)
 
 
 if __name__ == "__main__":
