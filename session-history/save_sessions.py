@@ -23,7 +23,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-FORMAT_VERSION = 2  # 2: "subagent" on events of a subagent, and the title of a session in "input"
+FORMAT_VERSION = 3  # 2: "subagent" on events of a subagent, and the title of a session in "input". 3: a compact summary is "meta"
 HOME = Path.home()
 DEFAULT_ROOT = Path(os.environ.get("SESSION_HISTORY_ROOT", HOME / "data" / "agentic-code" / "session-history"))
 CLAUDE_DIR = HOME / ".claude" / "projects"
@@ -168,6 +168,8 @@ def normalize_claude(em: Emitter, text: str, seen: set) -> None:
             content = msg.get("content")
             if r.get("isMeta"):
                 em.emit("meta", name="user:meta")
+            elif r.get("isCompactSummary"):  # the agent wrote it, but the log has it as a message of the user
+                em.emit("meta", name="user:compact-summary", input={"summary": _text_of(content)})
             elif isinstance(content, str):
                 em.emit("prompt", input={"text": content})
             elif isinstance(content, list):

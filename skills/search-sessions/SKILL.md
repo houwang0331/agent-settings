@@ -24,7 +24,7 @@ Each normalized line is one event:
 | `tool_call` | `name`, `input`; shell commands are always in `input.command` |
 | `tool_result` | `output`, `is_error`; joined to its call by `call_id` |
 | `tokens` | `input` (usage numbers) |
-| `meta`, `unknown` | bookkeeping; `unknown` keeps the original record in `input.raw` |
+| `meta`, `unknown` | bookkeeping; `unknown` keeps the original record in `input.raw`, and the summary after a compact is in `input.summary` of a `meta` event |
 
 ## Steps
 
