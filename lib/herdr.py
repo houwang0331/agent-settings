@@ -81,6 +81,18 @@ def start(folder: str, title: str, group: str, near: str, command: str) -> str:
     raise Problem("The agent did not start. The new terminal shows:\n" + "\n".join(text[-8:]))
 
 
+def close(pane: str) -> None:
+    """Close a terminal without an agent."""
+    try:
+        _run("agent", "get", pane)
+    except Problem as e:
+        if "not_found" not in e.code:
+            raise
+        _run("pane", "close", pane)
+        return
+    raise Problem("An agent still runs in this terminal.")
+
+
 def started(pane: str) -> str:
     """When the program in this terminal started, or "" if that is unknown."""
     try:

@@ -33,11 +33,14 @@ LOCAL_CONFIG = Path(os.environ.get("AGENTIC_CONFIG", REPO / "config.local.toml")
 LOCAL_RULES = LOCAL_CONFIG.with_name("rules.local.md")  # the user's private rules, added to global/AGENTS.md
 
 GOAL_UNSET = "(not set)"
-BATCH_FILE = ".task-update-batch.json"
+BATCH_FILE = ".task-update-batch.json"  # of older versions; a batch is now in a .tmp- file
 LOCK_FILE = ".task.lock"
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
 ENTRY = re.compile(r"^- ([DSRKP])(\d+) \| ")
-REPLACES = re.compile(r"\| Replaces ([DR]\d+)\.")
+BY_COS = "By CoS. "  # starts the text of a decision that the CoS (chief of staff) made, and not the user
+REPLACES = re.compile(rf"\| (?:{re.escape(BY_COS)})?Replaces ([DR]\d+)\.")
+MARKS = {"[from CoS]": "COS", "[from script]": "SCRIPT"}  # the first words of a message that the user did not write
+NOT_AGENTS = {"background", "limits"}  # parts of the configuration that are not an agent
 
 
 # --------------------------------------------------------------------------- configuration
@@ -54,7 +57,7 @@ def config() -> dict:
 def agents() -> dict[str, dict]:
     """name -> settings of every agent in the configuration, the default agent first"""
     c = config()
-    found = {k: v for k, v in c.items() if isinstance(v, dict)}
+    found = {k: v for k, v in c.items() if isinstance(v, dict) and k not in NOT_AGENTS}
     first = c.get("default_agent", "claude")
     if first not in found:
         raise ValueError(f"config: there is no part [{first}] for the default agent")
@@ -153,12 +156,13 @@ def commit(project: Path, paths: list[Path], message: str) -> str:
         raise RuntimeError(f"{project} is not a project folder")
     names = [str(p.relative_to(project)) for p in paths if p.exists()]
     try:
-        git(project, "add", "--", *names)
-        if not git(project, "status", "--porcelain", "--", *names):
-            return "nothing to commit"
-        git(project, "commit", "-q", "-m", message, "--", *names)
+        with lock(project):  # git refuses two commits at the same time
+            git(project, "add", "--", *names)
+            if not git(project, "status", "--porcelain", "--", *names):
+                return "nothing to commit"
+            git(project, "commit", "-q", "-m", message, "--", *names)
         return "committed"
-    except RuntimeError as e:  # for example, a sandbox that protects .git
+    except (RuntimeError, OSError) as e:  # for example, a sandbox that protects .git
         return f"files saved but NOT committed ({e})"
 
 
@@ -171,7 +175,8 @@ def entries(text: str) -> list[dict]:
         m = ENTRY.match(line)
         if m:
             r = REPLACES.search(line)
-            out.append({"id": m[1] + m[2], "type": m[1], "line": line, "replaces": r[1] if r else None})
+            out.append({"id": m[1] + m[2], "type": m[1], "line": line, "replaces": r[1] if r else None,
+                        "by_cos": f"| {BY_COS}" in line})
     return out
 
 
@@ -179,7 +184,7 @@ def next_id(text: str, kind: str) -> str:
     return kind + str(max([int(e["id"][1:]) for e in entries(text) if e["type"] == kind], default=0) + 1)
 
 
-def append_entry(path: Path, kind: str, text: str, ts: str = "", session: str = "", replaces: str = "") -> str:
+def append_entry(path: Path, kind: str, text: str, ts: str = "", session: str = "", replaces: str = "", by_cos=False) -> str:
     body = read(path)
     if replaces and replaces not in {e["id"] for e in entries(body)}:
         raise SystemExit(f"{replaces} does not exist in {path.name}")
@@ -187,7 +192,7 @@ def append_entry(path: Path, kind: str, text: str, ts: str = "", session: str = 
         raise SystemExit(f"a {kind} entry cannot replace {replaces}")
     eid = next_id(body, kind)
     fields = [f"- {eid}", local_minute(ts)] + ([session[:8]] if session else [])
-    line = " | ".join(fields + [(f"Replaces {replaces}. " if replaces else "") + one_line(text)])
+    line = " | ".join(fields + [(BY_COS if by_cos else "") + (f"Replaces {replaces}. " if replaces else "") + one_line(text)])
     write_atomic(path, (body.rstrip("\n") + "\n" if body.strip() else "") + line + "\n")
     return eid
 
@@ -239,11 +244,16 @@ def store_sessions(task: Path, data: dict) -> None:
     write_atomic(task / "sessions.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
 
 
-def touch_session(task: Path, sid: str, tool: str) -> None:
+def touch_session(task: Path, sid: str, tool: str, ended=False) -> None:
     with lock(task):
         data = load_sessions(task)
         rec = data.setdefault(sid, {"tool": tool, "start": now(), "end": "", "processed_until": ""})
         rec["end"] = now()
+        if os.environ.get("AGENTIC_NO_CODE"):
+            rec["no_code"] = True
+        rec.pop("ended", None)
+        if ended:
+            rec["ended"] = True
         store_sessions(task, data)
 
 
@@ -275,8 +285,13 @@ def is_prompt(e: dict) -> bool:
         ("<task-notification", "<local-command", "<system-reminder"))
 
 
+def sender(text: str) -> str:
+    """USER, COS or SCRIPT: who wrote a prompt"""
+    return next((who for mark, who in MARKS.items() if text.lstrip().startswith(mark)), "USER")
+
+
 def is_user_request(e: dict) -> bool:
-    """A prompt from the user. Leaves out harness messages and the call of task-update itself."""
+    """A request to the agent. Leaves out harness messages and the call of task-update itself."""
     return is_prompt(e) and not re.match(r"(<command-(message|name)>/?|[/$])task-update\b", e["input"].get("text", "").lstrip())
 
 
@@ -290,3 +305,13 @@ def missed_sessions(task: Path, current: str = "") -> list[str]:
         if any(is_user_request(e) and ts_key(e["ts"]) > done for e in iter_events(files[sid])):
             out.append(sid)
     return out
+
+
+def in_use(task: Path, sid: str, path: Path) -> bool:
+    """True if the agent of this session works at this moment, so a part of its turn is missing in the history.
+
+    This is for a session outside Herdr. It cannot tell a crash from an agent that works, so it believes only a new message.
+    """
+    rec = load_sessions(task).get(sid, {})
+    last = max((ts_key(e["ts"]) for e in iter_events(path) if is_prompt(e)), default=0.0)
+    return not rec.get("ended") and last > ts_key(rec.get("end", "")) and datetime.now().timestamp() - last < 120

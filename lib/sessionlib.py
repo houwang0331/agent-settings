@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import shlex
 import threading
 import time
@@ -19,7 +20,7 @@ import weblib as C
 import herdr as H
 import tasklib as T
 
-TERMINALS, SEEN = C.DATA / "terminals.json", C.DATA / "seen.json"
+TERMINALS, SEEN, OPENED = C.DATA / "terminals.json", C.DATA / "seen.json", C.DATA / "opened.json"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}\Z")
 DAYS = 30
 MESSAGES = 100  # the newest messages of a session that the page shows
@@ -137,6 +138,7 @@ def chat(sid: str) -> dict | None:
 
 def seen() -> dict:
     if not SEEN.exists():
+        C.prepare()
         with T.lock(C.DATA):
             if not SEEN.exists():  # responses from before the first use of the page count as read
                 T.write_atomic(SEEN, json.dumps({"since": T.now(), "sessions": {}}))
@@ -222,15 +224,38 @@ def agents() -> list[dict]:
             for n, o in T.agents().items()]
 
 
-def start(project: str, task: str, agent: str) -> str:
-    """Start an agent in a task, as `p task` does in the terminal. Returns the terminal ID."""
+def start(project: str, task: str, agent: str, message="", no_code=False) -> str:
+    """Start an agent in a task, as `p task` does in the terminal, with an optional first message. Returns the terminal ID."""
     if [project, task] not in all_tasks():
         raise H.Problem("This task does not exist.")
     if agent not in T.agents():
         raise H.Problem("This agent is not in the configuration.")
     near = next((s["pane"] for s in listing()["sessions"] if s["pane"] and s["project"] == project), "")
-    command = shlex.join([str(T.REPO / "bin" / "p"), "task", project, task, "--agent", agent])
-    return H.start(str(T.PROJECTS / project / "tasks" / task), task, project, near, command)
+    command = [str(T.REPO / "bin" / "p"), "task", project, task, "--agent", agent] + (["--no-code"] if no_code else [])
+    if message:  # in a file, because a terminal cuts a long command
+        C.prepare()
+        f = C.DATA / f"message-{secrets.token_hex(6)}"
+        T.write_atomic(f, message)
+        command += ["--message-file", str(f)]
+    pane = H.start(str(T.PROJECTS / project / "tasks" / task), task, project, near, shlex.join(command))
+    with T.lock(C.DATA):
+        T.write_atomic(OPENED, json.dumps([*opened()[-200:], pane]))
+    return pane
+
+
+def works(sid: str) -> bool | None:
+    """True if the agent of this session works now, False if not or if it is gone. None if the session has no known terminal."""
+    pane, tool = next(((p, t) for p, r in _load(TERMINALS).items() for t, s in r.items() if s[0] == sid), ("", ""))
+    try:
+        return any(a["id"] == pane and a["agent"] == tool and a["status"] in ("working", "blocked") for a in H.sessions()) if pane else None
+    except H.Problem:
+        return None
+
+
+def opened() -> list[str]:
+    """The terminals that `start` opened. Only these are closed when their session ends."""
+    data = _load(OPENED)
+    return data if isinstance(data, list) else []
 
 
 # --------------------------------------------------------------------------- input from the page

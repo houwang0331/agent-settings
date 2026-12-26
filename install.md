@@ -12,6 +12,7 @@ git clone https://github.com/houwang0331/agent-settings.git ~/repos/agent-settin
 3. `install.sh --move-history` moves the old session archive, `~/data/agent-audit`, to `~/data/agentic-code/session-history`. Close all agent sessions first.
 4. Codex runs a new or changed hook only after you trust it. Start Codex, open `/hooks`, and trust them. Do this again whenever `codex/hooks.json` changes.
 5. In Claude Code, `/hooks` shows the hooks and `/memory` shows the global instructions.
+6. Claude Code asks if you trust a folder that is new to it, and an agent in a new tab waits there. To answer once and not in each session, run `claude` in `~/data/agentic-code` and in each repository, answer yes, and leave with `/exit`. The answer for a repository covers its worktrees. A new project needs one answer in Claude Code and one in Codex.
 
 Do not link `~/.codex/config.toml`: the Codex app rewrites it. Do not replace `~/.claude/skills` itself: the Claude app manages `~/.claude/skills/synced/`.
 
@@ -51,13 +52,20 @@ p task anki-make fix-export --goal "Keep audio files" # create a task and open t
 p task fix-export                                     # the same, from a folder inside the project
 p task anki-make fix-export --codex                   # open the same task in Codex
 p task anki-make new-task --session 05aa6518          # start a task from an earlier session
+p task anki-make fix-export --tab "Fix the two tests" # open it in a new Herdr tab with this first message
+p task anki-make fix-export --no-code --tab "Review"  # an agent that may not change code, next to one that does
+
+p status                                              # every project, task and running session, with its ID
+p end 05aa6518                                        # save the state of a session and end it; the task stays
+p replace anki-make fix-export --agent codex          # the same, and continue the task in a new session
+p ask "Why do we keep the audio files?"               # search all decisions, files and old sessions
 ```
 
 `config.toml` sets the default agent, and the command, model and effort of each agent. `config.local.toml` replaces them on one machine.
 
 | Claude Code | Codex | What it does |
 |---|---|---|
-| `/task-update` | `$task-update` | Adds new decisions and states to `TASK.md`, and possible knowledge and skills to `candidates.md` |
+| `/task-update` | `$task-update` | Adds new decisions and states to `TASK.md`, and possible knowledge and skills to `candidates.md`. Agents also run it themselves |
 | `/task-rules` | `$task-rules` | Saves a rule for the task, the project, all projects, or only this machine |
 | `/to-knowledge-skill` | `$to-knowledge-skill` | Proposes what to save from `candidates.md` |
 | `/worktree` | `$worktree` | Creates the worktree for a code change |

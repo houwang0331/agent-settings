@@ -3,7 +3,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -22,6 +24,15 @@ class Base(unittest.TestCase):
         self.env.update(HOME=str(self.home), GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
                         GIT_COMMITTER_EMAIL="t@t")
         self.task = self.home / "projects" / "demo" / "tasks" / "one"
+        # No test may start a real agent. The fake ones answer with the text in the file "answer-<name>", and fail without it.
+        (self.home / "fake").mkdir()
+        for name in ("claude", "codex"):
+            f = self.home / "fake" / name
+            f.write_text(f"#!/bin/sh\ncat > '{self.home}/prompt-{name}'\nenv > '{self.home}/env-{name}'\ncat '{self.home}/answer-{name}'\n")
+            f.chmod(0o755)
+        self.env["PATH"] = f"{self.home / 'fake'}:{self.env['PATH']}"
+        for k in [k for k in self.env if k.startswith(("CLAUDE", "CODEX", "HERDR"))]:
+            del self.env[k]
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -194,6 +205,120 @@ class TestUpdate(Base):
         self.cli("mark", "K1", "again", ok=False)
 
 
+class TestSave(Base):
+    """Saving per session, by a background agent, and who decided"""
+
+    def answer(self, name, *entries):
+        (self.home / f"answer-{name}").write_text("Here it is:\n" + json.dumps({"entries": list(entries)}))
+
+    def text(self):
+        return (self.task / "TASK.md").read_text()
+
+    def test_a_session_saves_only_its_own_messages(self):
+        self.make_task()
+        self.session(SID, [(1, "user", "mine")])
+        self.session(SID2, [(1, "user", "other")])
+        self.env["CLAUDE_CODE_SESSION_ID"] = SID
+        out = self.cli("pending")
+        self.assertIn("mine", out)
+        self.assertNotIn("other", out)
+        self.env["CLAUDE_CODE_SESSION_ID"] = SID2
+        self.assertIn("other", self.cli("pending"))
+        self.cli("apply", stdin='{"entries": [{"type": "S", "text": "from two"}]}')
+        self.env["CLAUDE_CODE_SESSION_ID"] = SID
+        self.cli("apply", stdin='{"entries": [{"type": "S", "text": "from one"}]}')
+        self.assertRegex(self.text(), r"S1 .*66666666 \| from two\n- S2 .*11111111 \| from one")
+        self.assertIn("NOTHING NEW", self.cli("pending", "--all"))
+
+    def test_background_save(self):
+        self.make_task()
+        self.session(SID, [(1, "user", "use zip"), (2, "assistant", "ok")])
+        self.env["HERDR_PANE_ID"] = "w1:p1"
+        self.assertIn("NOT SAVED", self.cli("save", ok=False))
+        self.assertEqual(self.text().count("- D"), 0)
+        self.answer("codex", {"type": "D", "text": "Use zip.", "ts": "2026-12-01 03:00", "session": SID[:8]})
+        out = self.cli("save", SID[:8])
+        self.assertIn("1 new entries", out)
+        self.assertIn("| Use zip.", out)
+        self.assertRegex(self.text(), r"- D1 \| 2026-1\d-\d\d \d\d:00 \| 11111111 \| Use zip\.", "a wrong time is replaced")
+        self.assertIn("USER: use zip", (self.home / "prompt-codex").read_text())
+        self.assertNotIn("HERDR_PANE_ID", (self.home / "env-codex").read_text())
+        self.assertEqual(self.cli("save").strip(), "DONE")
+
+    def test_background_save_refuses_bad_answers(self):
+        self.make_task()
+        self.session(SID, [(1, "user", "use zip")])
+        (self.home / "answer-claude").write_text("I cannot do that")
+        self.answer("codex", {"type": "D", "text": "x", "replaces": "D7"})
+        self.assertIn("Cannot replace D7", self.cli("save", ok=False))
+        self.assertIn("use zip", self.cli("pending"))
+
+    def test_older_session_is_saved_first(self):
+        self.make_task()
+        self.session(SID, [(30, "user", "newer")])
+        self.session(SID2, [(1, "user", "older")])
+        self.answer("claude", {"type": "S", "text": "state"})
+        self.cli("save")
+        self.assertRegex(self.text(), r"S1 .*66666666.*\n- S2 .*11111111")
+
+    def test_only_one_save_wins(self):
+        self.make_task()
+        self.session(SID, [(1, "user", "use zip")])
+        self.cli("pending")
+        self.answer("claude", {"type": "D", "text": "Use zip."})
+        self.cli("save")
+        self.assertIn("in the meantime", self.cli("apply", stdin='{"entries": [{"type": "D", "text": "Again."}]}', ok=False))
+        self.assertNotIn("Again", self.text())
+
+    def test_cos_cannot_replace_a_decision_of_the_user(self):
+        self.make_task()
+        self.session(SID, [(1, "user", "use zip")])
+        self.cli("pending")
+        self.cli("apply", stdin='{"entries": [{"type": "D", "text": "Use zip."}]}')
+        self.session(SID, [(5, "user", "[from CoS] use tar"), (6, "assistant", "ok")])
+        self.assertIn("COS: [from CoS] use tar", self.cli("pending"))
+        out = self.cli("apply", stdin='{"entries": [{"type": "D", "text": "Use tar.", "replaces": "D1"}]}', ok=False)
+        self.assertIn("only the user can replace it", out)
+        self.cli("apply", stdin='{"entries": [{"type": "D", "text": "Name it a.tar."}]}')
+        self.assertIn("| By CoS. Name it a.tar.", self.text())
+        self.session(SID, [(9, "user", "name it b.zip")])
+        self.cli("pending")
+        self.cli("apply", stdin='{"entries": [{"type": "D", "text": "Name it b.zip.", "replaces": "D2"}]}')
+        self.assertIn("| Replaces D2. Name it b.zip.", self.text())
+
+    def test_end_of_a_session_starts_the_save(self):
+        self.make_task()
+        self.session(SID, [(1, "user", "use zip")])
+        self.answer("claude", {"type": "D", "text": "Use zip."})
+        self.run_script("hooks/task_hook.py", "record", "--tool", "claude",
+                        stdin=json.dumps({"session_id": SID, "cwd": str(self.task), "hook_event_name": "SessionEnd"}))
+        end = time.time() + 15
+        while "Use zip" not in self.text() and time.time() < end:
+            time.sleep(0.1)
+        self.assertIn("Use zip", self.text())
+        self.cli("save")  # wait for the other one to finish, before the folder is removed
+
+    def test_working_session_is_left_alone(self):
+        self.make_task()
+        self.hook("record")
+        d = self.home / ".claude/projects/x"
+        d.mkdir(parents=True)
+        time.sleep(0.01)
+        soon = datetime.now(timezone.utc)
+        (d / f"{SID}.jsonl").write_text(json.dumps({"type": "user", "uuid": "u", "cwd": str(self.task), "timestamp": soon.isoformat(),
+                                                    "message": {"content": "go"}}) + "\n")
+        self.assertIn("its agent works now", self.cli("save"))
+        cards = self.home / "data/agentic-code/cards"
+        cards.mkdir()
+        (cards / "terminals.json").write_text(json.dumps({"w1:p1": {"claude": [SID, ""]}}))
+        herdr = self.home / "fake/herdr"
+        herdr.write_text("""#!/bin/sh\necho '{"result": {"agents": []}}'\n""")
+        herdr.chmod(0o755)
+        self.answer("claude", {"type": "S", "text": "It crashed."})
+        self.cli("save")
+        self.assertIn("It crashed.", self.text(), "its terminal has no agent now")
+
+
 class TestHooks(Base):
     def test_start(self):
         self.make_task()
@@ -209,12 +334,16 @@ class TestHooks(Base):
         self.hook("record")
         self.session(SID, [(1, "user", "please fix"), (2, "assistant", "ok")])
         self.cli("pending")
-        self.assertIn("may be out of date", self.hook("start", "task", sid=SID2))
-        self.assertNotIn("may be out of date", self.hook("start", "task", sid=SID))
+        self.assertIn(f"task.py save {SID[:8]}", self.hook("start", "task", sid=SID2))
+        self.assertNotIn("task.py save", self.hook("start", "task", sid=SID))
+        self.assertNotIn("may not change code", self.hook("start", "task", sid=SID))
+        self.env["AGENTIC_NO_CODE"] = "1"
+        self.assertIn("may not change code", self.hook("start", "task", sid=SID))
+        del self.env["AGENTIC_NO_CODE"]
         self.cli("apply", stdin='{"entries": []}')
         self.session(SID, [(5, "user", "<command-message>task-update</command-message>"), (6, "assistant", "Finished.")])
         self.cli("pending")
-        self.assertNotIn("may be out of date", self.hook("start", "task", sid=SID2))
+        self.assertNotIn("task.py save", self.hook("start", "task", sid=SID2))
 
     def test_long_task_fits(self):
         self.make_task()
@@ -246,13 +375,23 @@ class TestHooks(Base):
                    ("apply_patch", {"command": f"*** Begin Patch\n*** Update File: {repo}/a.txt\n"}),
                    ("Bash", {"command": "echo x > ~/repos/app/a.txt".replace("~", str(self.home))}),
                    ("Bash", {"command": f"cat b | tee -a {repo}/a.txt"}),
+                   ("Bash", {"command": f"cd {repo} && printf x > a.txt"}),
+                   ("Bash", {"command": f'f={repo}/a.txt; cat "$f" || {{ printf x > "$f" && ls; }}'}),
+                   ("Bash", {"command": f"R={self.home}/repos; cd $R/app; sed -i '' s/a/b/ a.txt"}),
                    ("Bash", {"command": f"cd /tmp && sed -i '' s/a/b/ {repo}/a.txt"})]
         for tool, inp in blocked:
             self.assertTrue(self.guard(tool, **inp), inp)
         self.assertTrue(self.guard("Bash", cwd=repo, command="echo x >> a.txt"))
+        tree = {"file_path": str(self.home / "wt/app/demo-one/a.txt")}
+        self.assertFalse(self.guard("Edit", **tree))
+        self.env["AGENTIC_NO_CODE"] = "1"
+        self.assertTrue(self.guard("Edit", **tree))
+        self.assertFalse(self.guard("Write", file_path=str(self.home / "projects/demo/tasks/one/outputs/r.md")))
+        del self.env["AGENTIC_NO_CODE"]
         for tool, inp in [("Edit", {"file_path": str(self.home / "x")}),
                           ("Bash", {"command": f"cat {repo}/a.txt 2>&1 | grep x > /dev/null"}),
                           ("Bash", {"command": f"git -C {repo} status 2>/dev/null"}),
+                          ("Bash", {"command": f"cd {repo} && cat a.txt > /tmp/x"}),
                           ("Bash", {"command": "echo 'unclosed"})]:
             self.assertFalse(self.guard(tool, **inp), inp)
 

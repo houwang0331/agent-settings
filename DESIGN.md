@@ -19,6 +19,8 @@ A new session must continue a task without the user explaining it again, in both
 ~/data/agentic-code/
   knowledge/                     facts for several projects
   session-history/               every session; see session-history/DESIGN.md
+  context/                       how full the context of each Claude Code session is, written by the status line
+  saving/                        one lock for each task, so that only one background save runs
   claude-settings.json           what the last install wrote to ~/.claude/settings.json
   cards/                         the data of the page (its first version had question cards): its key, the list of files, and which responses are read
 ~/wt/<repo>/<project>-<task>/    the task's code
@@ -28,9 +30,24 @@ A new session must continue a task without the user explaining it again, in both
 
 1. `p task` opens the agent in the task folder. Without a project name, it uses the project that contains the current folder. The start hooks find the task from that folder and load `RULES.md`, `project-rules.md`, the knowledge indexes and `TASK.md`.
 2. After each turn, hooks save the session history and record the session in `sessions.json`.
-3. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the entries are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time.
-4. If a session has a user request that `task-update` has not processed, the start hook says so.
-5. `guard_hook.py` blocks file edits in main clones under `~/repos`. It checks edit tools fully and only common forms of shell commands.
+3. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the entries are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time. A session saves only its own messages. If two agents save the same session, the second one writes nothing.
+4. `guard_hook.py` blocks file edits in main clones under `~/repos`, and in worktrees too for a session with `--no-code`. It checks edit tools fully and only common forms of shell commands.
+
+## Saving without the user
+
+1. The agent of a session saves its state when a piece of work is finished. `p end` and `p replace` ask it to do this first, and do not end a session while something is not saved.
+2. If a session ends without saving, the SessionEnd hook starts `task.py save` in the background. After a crash, the start hook of the next session does this, and tells the agent to run `task.py save <session>` before it acts on the first message. This command waits for the save that runs, and prints the new entries.
+3. The background agent (`lib/background.py`) gets the rules, `TASK.md` and the messages as text, and returns JSON. It has no tools, so text in the messages cannot make it do something. The script checks the answer and writes it. If the first agent in `[background]` fails, for example at its usage limit, the next one works.
+4. A message that the user did not write starts with `[from CoS]` or `[from script]`. A decision that comes from such messages is saved as "By CoS", and it can never replace a decision of the user.
+
+## Managing sessions
+
+`lib/manage.py` has `p status`, `p end`, `p replace` and `p ask`.
+
+1. A session is ended only if its agent is idle, its input field is empty, and its state is saved. Only a terminal that `p` or the page opened is closed.
+2. The size of the context comes from the status line in Claude Code, and from the session log in Codex. Without a known size, `p status` shows "context unknown".
+3. `p task --tab` puts the first message in a file, because a terminal cuts a long command. It refuses a second session that may change code in the same task.
+4. `p ask` gives a background agent the list of all tasks. The agent can only read: Claude Code allows it a few reading commands, and Codex runs it in its read-only sandbox.
 
 ## The page
 
@@ -62,3 +79,5 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 2. Codex keeps 2,500 tokens of hook text by default, so `codex/hooks.json` sets `additionalContextLimit`.
 3. Every hook command ends with `|| true`. Python exits with 2 when a script is missing, and both agents treat 2 as "block".
 4. The agent chooses what is important, so `task-update` can leave something out. The session history still has it.
+5. Herdr can report an open dialog as idle. `p end` also reads the input field, so it does not type into a dialog that starts its lines with `❯` or `›`.
+6. Codex opens a list when a message starts with `$`, and Enter then only chooses from the list. So scripts send Codex a plain sentence and no `$task-update`.

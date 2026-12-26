@@ -6,8 +6,12 @@ Missing fields are skipped (rate_limits appears only on Pro/Max plans,
 after the first reply of a session).
 """
 import json
+import os
 import sys
 import time
+from pathlib import Path
+
+DATA = Path(os.environ.get("AGENTIC_DATA", Path.home() / "data" / "agentic-code")) / "context"
 
 
 def color(pct):
@@ -56,5 +60,22 @@ def render(data, now):
     return " | ".join(parts)
 
 
+def remember(data):
+    """Save the size of the context for `p status`. Only the status line gets it from Claude Code."""
+    ctx, sid = data.get("context_window") or {}, data.get("session_id") or ""
+    if not ctx.get("context_window_size") or not sid.replace("-", "").isalnum():
+        return
+    text = json.dumps({"used": ctx.get("total_input_tokens") or 0, "size": ctx["context_window_size"]})
+    f = DATA / f"{sid}.json"
+    if not f.exists() or f.read_text() != text:
+        DATA.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+
+
 if __name__ == "__main__":
-    print(render(json.load(sys.stdin), time.time()))
+    payload = json.load(sys.stdin)
+    print(render(payload, time.time()))
+    try:
+        remember(payload)
+    except OSError:
+        pass
