@@ -12,6 +12,7 @@ A hook must never break the session: errors go to hook-errors.log and to the age
 import argparse
 import json
 import os
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -56,17 +57,27 @@ def task_text(project: Path, task: Path | None, sid: str) -> str:
     if T.goal_of(text) in ("", T.GOAL_UNSET):
         notes.append("The goal of this task is not set. Ask the user for it, then save it with: "
                      f"python3 {T.REPO}/bin/task.py goal \"<goal>\"")
-    missed = T.missed_sessions(task, sid)
+    if os.environ.get("AGENTIC_NO_CODE"):
+        notes.append("This session may not change code, because another agent of this task may do it at the same time. Do not change any "
+                     f"file in {T.REPOS} or {T.WORKTREES}, also not with a shell command and also not if a message asks for it: say so "
+                     "in your reply. Write results to your own file in outputs/.")
+    missed = [s[:8] for s in T.missed_sessions(task, sid)]
     if missed:
-        notes.append(f"TASK.md may be out of date: {len(missed)} earlier session(s) have user requests that "
-                     f"task-update has not processed ({', '.join(s[:8] for s in missed[:5])}). Tell the user this in "
-                     "your first reply, and suggest that they call the task-update skill. Do not run it yourself.")
+        save_in_background(task)
+        notes.append(f"TASK.md does not have everything from {len(missed)} earlier session(s) yet. A background agent saves it now. "
+                     "Before you act on the first message, run this command. It waits until everything is saved, and prints the "
+                     f"new entries: python3 {T.REPO}/bin/task.py save {' '.join(missed)}")
     trees = [x.strip() for x in T.read(task / "worktrees.txt").splitlines() if x.strip()]
     if trees:
         notes.append("Code worktrees of this task: " + ", ".join(trees) +
                      ". Before you work in one, read its AGENTS.md or CLAUDE.md if it has one.")
     head = f"Task context loaded: {project.name}/{task.name}.\n" + "".join(f"\nNOTE: {n}\n" for n in notes)
     return f"{head}\n{T.compact_task(text, LIMIT - len(head) - 1, task / 'TASK.md')}"
+
+
+def save_in_background(task: Path, *sessions: str) -> None:
+    subprocess.Popen([sys.executable, str(T.REPO / "bin" / "task.py"), "--task", str(task), "save", *sessions],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def find(payload: dict) -> tuple[Path | None, Path | None]:
@@ -90,7 +101,10 @@ def main() -> int:
         project, task = find(payload)
         sid = payload.get("session_id", "")
         if task and sid and a.part == "task":
-            T.touch_session(task, sid, a.tool)
+            ended = payload.get("hook_event_name") == "SessionEnd"
+            T.touch_session(task, sid, a.tool, ended)
+            if ended:
+                save_in_background(task, sid)
         if a.action == "start" and a.part == "rules":
             context = rules_text(project, task)
         elif a.action == "start" and project:

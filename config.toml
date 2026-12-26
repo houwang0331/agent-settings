@@ -1,6 +1,6 @@
 # Defaults for sessions that `p task` or the page opens. Sessions opened without them use each agent's own settings.
 # A file config.local.toml next to this one replaces single values on this machine. Git ignores it.
-# Every part is one agent. `command` is what starts it, if that is not its name:
+# Every part except [background] and [limits] is one agent. `command` is what starts it, if that is not its name:
 #   [claude]
 #   command = "company-wrapper claude"
 #   [pi]
@@ -18,3 +18,12 @@ effort = "high"            # low, medium, high, xhigh, max
 [codex]
 model = "gpt-6.1-sol"
 effort = "medium"
+
+[background]                    # short agents without a terminal: they save the state of a session, and answer `p ask`
+agents = ["claude", "codex"]    # the second one works if the first one fails, for example at its usage limit
+seconds = 180
+claude = { model = "claude-opus-5-6", effort = "low" }
+codex = { model = "gpt-6.1-sol", effort = "low" }
+
+[limits]
+replace_at = 80                 # percent of the context; `p status` marks a session above it
