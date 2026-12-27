@@ -107,7 +107,7 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 3. Every hook command ends with `|| true`. Python exits with 2 when a script is missing, and both agents treat 2 as "block".
 4. The agent chooses what is important, so `task-update` can leave something out. The session history still has it.
 5. Herdr can report an open dialog as idle. `p end` also reads the input field, so it does not type into a dialog that starts its lines with `❯` or `›`.
-6. If the CoS sends new work before the user replied to an answer, the dot goes away until the next answer. Both answers are then in the chat.
+6. If the CoS sends new work before the user replied to an answer, the dot goes away until the next answer. Both answers are then in the chat. A sentence at the end of the message tells the agent to ask an open question again (`cos.send()`). It is not added to text of the user, to the save command, or to the question of the script about a full context.
 7. If the script replaces a full session before the user replied to its last answer, that answer leaves the list with the old session. The new session tells the state or continues, and its answer gets a dot.
 8. If the user sends only a pasted message of the CoS and no own words, it counts as a message of the CoS.
 9. The usage limit is found by the words of the message that the agent shows. If a tool changes these words, the work stops, and the user must replace the session.
