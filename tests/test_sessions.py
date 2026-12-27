@@ -89,7 +89,7 @@ class TestSessions(PageBase):
                         (4, "assistant", "Also this."), (5, "user", "<command-name>/config</command-name><command-args></command-args>")])
         self.turn(SID2, [(0, "user", "Nested")], CLAUDE_CODE_SESSION_ATTENDED="0")  # an agent's own session does not take the terminal
         s = self.sessions()
-        self.assertEqual((s[SID]["pane"], s[SID]["title"], s[SID]["unread"], s[SID]["needs"]), ("w1:p1", "T w1:p1", False, False))
+        self.assertEqual((s[SID]["pane"], s[SID]["title"], s[SID]["needs"], s[SID]["managed"]), ("w1:p1", "T w1:p1", "waits for your reply", True))
         self.assertEqual((s[SID2]["pane"], s[SID2]["status"]), ("", "ended"))
         chat = self.watch(chat=SID)["chat"]["messages"]
         self.assertEqual([(m["role"], m["text"]) for m in chat],
@@ -112,37 +112,13 @@ class TestSessions(PageBase):
         self.assertEqual(len({self.watch()["list"]["version"] for _ in range(12)}), 1)
 
     def test_needs_you(self):
-        self.turn(SID, [(0, "user", "Hi"), (1, "assistant", "Hello")])
-        seen = self.data / "seen.json"
-        self.assertFalse(self.sessions()[SID]["needs"])  # older than the first use of the page
-        seen.write_text(json.dumps({"since": "2026-11-01T00:00:00Z", "sessions": {}}))
-        self.assertTrue(self.sessions()[SID]["needs"])
-        self.agents(("w1:p1", "claude", "working"))
-        self.assertFalse(self.sessions()[SID]["needs"])
-        self.agents(("w1:p1", "claude", "blocked"))
-        self.assertTrue(self.sessions()[SID]["needs"])
-        self.agents(("w1:p1", "claude", "done"))
-        self.assertEqual(self.http(f"/api/chat/{SID}/seen", {"ts": "bad"})[0], 400)
-        self.http(f"/api/chat/{SID}/seen", {"ts": "2026-12-01T10:00:01Z"})
-        self.assertFalse(self.sessions()[SID]["needs"])
-        self.turn(SID, [(9, "assistant", "News")])
-        self.assertTrue(self.sessions()[SID]["needs"])
-        self.turn(SID, [(11, "user", "An answer in the terminal")])
-        self.assertFalse(self.sessions()[SID]["needs"])
-        self.agents()
-        self.assertEqual(self.sessions()[SID]["status"], "ended")
-
-    def test_work_of_the_cos_needs_nothing_from_the_user(self):
-        self.data.mkdir(exist_ok=True)
-        (self.data / "seen.json").write_text(json.dumps({"since": "2026-11-01T00:00:00Z", "sessions": {}}))
         self.turn(SID, [(0, "user", "[from CoS] Fix it"), (1, "assistant", "Done")])
-        self.assertEqual((self.sessions()[SID]["unread"], self.sessions()[SID]["needs"]), (True, False))
         self.assertEqual([m.get("by") for m in self.watch(chat=SID)["chat"]["messages"]], ["COS", None])
-        self.turn(SID, [(3, "user", "Really?"), (4, "assistant", "Yes")])
-        self.assertTrue(self.sessions()[SID]["needs"])
-        self.turn(SID, [(5, "user", "[from script] Continue"), (6, "assistant", "Ok")])
-        self.agents(("w1:p1", "claude", "blocked"))
-        self.assertTrue(self.sessions()[SID]["needs"], "a question always goes to the user")
+        for status, word in (("idle", "waits for your reply"), ("working", ""), ("blocked", "waits for you"), ("done", "waits for your reply")):
+            self.agents(("w1:p1", "claude", status))
+            self.assertEqual(self.sessions()[SID]["needs"], word)
+        self.agents()
+        self.assertEqual((self.sessions()[SID]["status"], self.sessions()[SID]["needs"], self.sessions()[SID]["managed"]), ("ended", "", False))
 
     def test_start_the_cos(self):
         self.agents()

@@ -58,14 +58,16 @@
 #stage pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, Menlo, monospace; }
 #stage .card > button:last-child { padding: 6px 16px; }
 
-#notice { margin-top: 8px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: 10px; font-size: 14px; overflow-wrap: anywhere; }
+#notice, #failed { margin-top: 8px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: 10px; font-size: 14px; overflow-wrap: anywhere; }
 #notice button { margin: 8px 8px 0 0; padding: 4px 12px; }
 #write { margin-top: 8px; }
 #message { min-height: 56px; }
-.buttons { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+#failed { white-space: pre-wrap; max-height: 30dvh; overflow: auto; }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
 .buttons button { padding: 6px 16px; }
 #send { border-color: var(--accent); color: var(--accent); font-weight: 600; }
-#wrap-label { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; }
+#wrap-label { display: flex; align-items: center; gap: 6px; }
+#manage { display: flex; gap: 10px; margin-left: auto; }
 .app #status { min-height: 0; margin: 4px auto 0; }
 .app .empty { padding: 60px 0; }
 

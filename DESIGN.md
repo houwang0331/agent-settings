@@ -35,16 +35,17 @@ Lists show a project for 100 days and a task for 30 days after the last use. The
 ## How it works
 
 1. `p task` opens the agent in the task folder. Without a project name, it uses the project that contains the current folder. The start hooks find the task from that folder and load `RULES.md`, `project-rules.md`, the knowledge indexes and `TASK.md`.
-2. After each turn, hooks save the session history and record the session in `sessions.json`.
-3. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the entries are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time. A session saves only its own messages. If two agents save the same session, the second one writes nothing.
-4. `guard_hook.py` blocks file edits in main clones under `~/repos`, and in worktrees too for a session with `--no-code`. It checks edit tools fully and only common forms of shell commands.
+2. An agent can also use the data folder, the project and the worktrees of its task. In Claude Code, the data folder is in the shared settings, and `p task` passes the others with `--settings`. With `--add-dir`, Claude Code asks about each new folder in each session. No session gets all of `~/repos` or `~/wt`. Claude Code loads skills, commands and subagents in `.claude/` of an extra folder only with `--add-dir`, so `p task` uses it for a folder that has them, and the user trusts that repository once. Codex gets the folders with `--add-dir`.
+3. After each turn, hooks save the session history and record the session in `sessions.json`.
+4. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the entries are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time. A session saves only its own messages. If two agents save the same session, the second one writes nothing.
+5. `guard_hook.py` blocks file edits in main clones under `~/repos`, and in worktrees too for a session with `--no-code`. It checks edit tools fully and only common forms of shell commands.
 
 ## Saving without the user
 
 1. The agent of a session saves its state when a piece of work is finished. `p end` and `p replace` ask it to do this first, and do not end a session while something is not saved.
 2. If a session ends without saving, the SessionEnd hook starts `task.py save` in the background. After a crash, the start hook of the next session does this, and tells the agent to run `task.py save <session>` before it acts on the first message. This command waits for the save that runs, and prints the new entries.
 3. The background agent (`lib/background.py`) gets the rules, `TASK.md` and the messages as text, and returns JSON. It has no tools, so text in the messages cannot make it do something. The script checks the answer and writes it. If the first agent in `[background]` fails, for example at its usage limit, the next one works.
-4. A message that the user did not write starts with `[from CoS]` or `[from script]`. A decision that comes from such messages is saved as "By CoS", and it can never replace a decision of the user.
+4. A message that the user did not write starts with `[from CoS]` or `[from script]`. Claude Code can put marks around a long message; `tasklib.sender()` knows them. If there is more text around the marks, the user pasted the block, and the message counts as the user's. A decision that comes from such messages is saved as "By CoS", and it can never replace a decision of the user.
 
 ## Managing sessions
 
@@ -59,19 +60,25 @@ Lists show a project for 100 days and a task for 30 days after the last use. The
 
 The CoS (chief of staff) is the agent that the user always talks to. `cos.md` is its job. It gives work to task agents and does no other work, so its context stays small. Its memory is the overview of all tasks, its own `TASK.md`, and `p ask`.
 
-1. `p cos` opens it, or moves the view to it. It must run in a Herdr terminal. It has `--no-code`, so the edit guard blocks code changes.
+1. `p cos` opens it, or moves the view to it. It must run in a Herdr terminal. It has `--no-code`, so the edit guard blocks code changes. Only one runs: `p cos` writes its process ID to `watch/cos.json` under a lock and then becomes the agent. This entry counts only while the process exists, so a CoS that stopped or crashed does not block a new one. If someone starts an agent in the folder by hand while a CoS runs, the start hook warns in that session.
 2. `bin/watch.py` watches the agents and uses no model. `p cos` and the start hooks start it, and only one runs. It reads the agents' own logs, because the session history has a turn only after its end.
-3. It reports to the CoS only the result of a turn that the CoS or a script started. If the user wrote the newest message, the user has already seen the answer. Reports wait while the CoS works or its input field has text.
-4. A talk of the user with a task agent lasts until one hour after the last message of the user. During this time, `p send`, `p replace` and `p end` refuse when an agent runs them without `--user-agreed`. The script asks the user before it replaces the session.
-5. When `max_agents` task agents work, `p task --tab` and `p send` of an agent put the work in `watch/queue.json`. The work of one task keeps its order. A session that the user opens never waits.
-6. At `replace_at` percent of the context, an idle session is replaced. If the user led that session, the new one tells the state and waits. Otherwise it continues with the next step. The CoS is also replaced above `cos_quiet_at` after a quiet hour.
-7. If the last answer of a session is only the message of a usage limit, the work continues in the other tool. If the CoS stopped without a normal end, it is started again, at most 3 times in an hour.
+3. The CoS gets no message about the work of agents, and it does not pass on their answers. The user reads each answer in the session of the agent. A red dot on the page shows the sessions that need the user, no matter who gave the work.
+4. `sessionlib.needs()` decides about the dot, and `p status` shows its words:
+   1. "waits for your reply": the agent does not work. An open session has only two states: the agent works, or it is the user's turn. So the dot reminds the user of every open session, and it goes away when the agent gets its next message, or when the session is ended or replaced. Reading an answer does not remove it. The CoS follows the same rule.
+   2. "waits for you": the agent asks a question.
+   3. "not started": an agent that the script, the page or `p task --tab` opened has no session or did not receive its first message after one minute, for example because it asks if the user trusts a folder. `cards/starts.json` has these agents. The script sends nothing to them, because Enter would answer the question. An agent without a first message counts as started when it has a session. In Codex, such an agent is never shown as "not started", because its session can be unknown. Work that no agent could get is also shown, with the reason.
+   4. "usage limit": the last answer is only the message of a usage limit, and the work did not continue in the other tool.
+   5. "stopped": the agent stopped without a normal end. `bin/watch.py` writes it to `cards/stopped.json`. It stays in the list, although other ended sessions leave it, until the user ends or replaces it, a new session of the task starts, or the same session runs again.
+5. A talk of the user with a task agent lasts until one hour after the last message of the user. During this time, `p send`, `p replace` and `p end` refuse when an agent runs them without `--user-agreed`. The script asks the user before it replaces the session.
+6. When `max_agents` task agents work, `p task --tab` and `p send` of an agent put the work in `watch/queue.json`. The work of one task keeps its order. A session that the user opens never waits.
+7. At `replace_at` percent of the context, an idle session is replaced. If the user led that session, the new one tells the state and waits. Otherwise it continues with the next step. The CoS is also replaced above `cos_quiet_at` after a quiet hour.
+8. If the last answer of a session is only the message of a usage limit, the work continues in the other tool. If the CoS stopped without a normal end, it is started again, at most 3 times in an hour.
 
 ## The page
 
 The page is a thin layer on the terminals of Herdr. The agents run in Herdr as before, and the page does not change how the terminal works. `lib/herdr.py` is the only file that knows Herdr.
 
-1. The list shows projects, tasks and the sessions that run, sorted by their start time, the newest first. An ended session is not in the list, but the address of its responses still opens for 30 days. The CoS is always the first entry, and the page follows it when its session is replaced. A red dot marks a session that waits for an answer, or that has an unread response to a message of the user. An answer to the CoS gets no dot, because the CoS reports it. A response is read when the user opens it on the page, or sends the next message in that session.
+1. The list shows projects, tasks and the sessions that run, sorted by their start time, the newest first. An ended session is not in the list, but the address of its responses still opens for 30 days. An agent that stopped without a normal end stays in the list. The CoS is always the first entry, and the page follows it when its session is replaced. A red dot marks a session that needs the user; "The CoS" above lists the cases. "End" and "Replace" at the bottom of a task session save its state in `TASK.md` and then end it, or continue in a new session with the same agent. They ask once, run `p end` or `p replace`, and also work for a session that stopped. If the agent works or asks a question, Esc stops it first. The agent saves its own state; if it is gone or does not save, a background agent does it, and if that fails, nothing is ended and the page shows the reason. A lock (`cards/ending.lock`) prevents that two programs or two taps end or replace the same session. The CoS has no such buttons, because the script replaces it when needed.
 2. A message of the CoS or a script is folded and has another look. A task in backticks, such as `project/task`, becomes a link to its session.
 3. The chat comes from the session history, so there is no second copy of the responses. The history is saved when a turn ends, so the chat does not show a response while the agent still writes it.
 4. `page_hook.py` runs when a session starts and after each turn. It writes the terminal of the session to `cards/terminals.json`. An agent without this hook, such as pi, shows only its terminal screen. A session that an agent starts itself does not take the terminal.
@@ -100,7 +107,9 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 3. Every hook command ends with `|| true`. Python exits with 2 when a script is missing, and both agents treat 2 as "block".
 4. The agent chooses what is important, so `task-update` can leave something out. The session history still has it.
 5. Herdr can report an open dialog as idle. `p end` also reads the input field, so it does not type into a dialog that starts its lines with `❯` or `›`.
-6. The script sees a terminal every few seconds. If the user writes to an agent within that time after a turn of the CoS ended, that turn is not reported.
-7. The usage limit is found by the words of the message that the agent shows. If a tool changes these words, the work stops, and the user must replace the session.
-8. In Codex, the sandbox blocks the connection to Herdr. A CoS in Codex asks before each `p` command, until the user allows `p` always.
-9. Codex opens a list when a message starts with `$`, and Enter then only chooses from the list. So scripts send Codex a plain sentence and no `$task-update`.
+6. If the CoS sends new work before the user replied to an answer, the dot goes away until the next answer. Both answers are then in the chat.
+7. If the script replaces a full session before the user replied to its last answer, that answer leaves the list with the old session. The new session tells the state or continues, and its answer gets a dot.
+8. If the user sends only a pasted message of the CoS and no own words, it counts as a message of the CoS.
+9. The usage limit is found by the words of the message that the agent shows. If a tool changes these words, the work stops, and the user must replace the session.
+10. In Codex, the sandbox blocks the connection to Herdr. A CoS in Codex asks before each `p` command, until the user allows `p` always.
+11. Codex opens a list when a message starts with `$`, and Enter then only chooses from the list. So scripts send Codex a plain sentence and no `$task-update`.

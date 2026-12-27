@@ -5,13 +5,14 @@
   state.json   what bin/watch.py knows between two rounds
   watch.lock   held by the script that runs
   watch.log    what it did
+  cos.lock     held for a moment by a `p cos` that starts the CoS
+  cos.json     the process and the terminal of the CoS that `p cos` started last
 """
 from __future__ import annotations
 
 import fcntl
 import json
 import os
-import re
 import secrets
 import subprocess
 import sys
@@ -25,8 +26,8 @@ import tasklib as T
 
 FOLDER = T.DATA / "watch"
 QUEUE = FOLDER / "queue.json"
+CLAIM = FOLDER / "cos.json"
 OTHER = {"claude": "codex", "codex": "claude"}
-LIMIT_TEXT = re.compile(r"hit your [^\n]{0,30}limit|usage limit", re.I)
 AGENTS_MD = """# cos
 
 This folder belongs to the CoS, the agent that manages all tasks. If this session did not start with a "Task context loaded" message, the
@@ -42,9 +43,39 @@ Manage the task agents of the user.
 # --------------------------------------------------------------------------- who works, who talks
 
 
-def running() -> dict | None:
-    """The session of the CoS that runs now"""
-    return next((s for s in S.listing()["sessions"] if s["pane"] and s["project"] == T.COS), None)
+def process_start(pid: int) -> str:
+    """When this process started, or "" if it is gone. A process ID is used again, but not with the same time."""
+    r = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    return r.stdout.strip()
+
+
+def claimed() -> str:
+    """The terminal where `p cos` started a CoS whose process still exists, or "". Herdr shows an agent only some seconds after its start."""
+    try:
+        c = json.loads(T.read(CLAIM) or "{}")
+        return c["pane"] if c["started"] and process_start(c["pid"]) == c["started"] else ""
+    except (ValueError, KeyError, TypeError):
+        return ""
+
+
+def running(own="") -> str:
+    """The terminal of a CoS that runs or starts now, or "". `own` is a terminal that does not count."""
+    panes = [s["pane"] for s in S.listing()["sessions"] if s["pane"] and s["project"] == T.COS]
+    return next((p for p in [*panes, claimed()] if p and p != own), "")
+
+
+def claim() -> str:
+    """Make this process the only CoS. Returns the terminal of the CoS if there is one already, or "".
+
+    `p cos` becomes the agent, so the process ID stays the same. When the agent ends or crashes, the claim is not valid any more.
+    """
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    with open(FOLDER / "cos.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        pane = running()
+        if not pane:
+            T.write_atomic(CLAIM, json.dumps({"pid": os.getpid(), "started": process_start(os.getpid()), "pane": os.environ["HERDR_PANE_ID"]}))
+        return pane
 
 
 def busy(sessions: list[dict]) -> int:
@@ -82,13 +113,6 @@ def at_limit(tool: str) -> bool:
         return any(used >= 100 and reset > time.time() for used, reset in limits)
     except (OSError, ValueError, KeyError, TypeError):
         return False
-
-
-def stopped_by_limit(s: dict) -> bool:
-    """The last answer of the session is only the message of a usage limit"""
-    messages = S.messages(s)
-    last = messages[-1] if messages else None
-    return bool(last and last["role"] == "agent" and len(last["text"]) < 400 and LIMIT_TEXT.search(last["text"]))
 
 
 def choose_agent() -> str:
@@ -172,7 +196,7 @@ def give(s: dict, text: str, agreed: bool) -> str:
     if user_talks(s) and not agreed:
         raise M.Refused("The user talks to this agent directly. Ask the user first, and then use --user-agreed.")
     sessions = S.listing()["sessions"]
-    free = s["status"] in ("idle", "done") and not S.unfinished(s["pane"])
+    free = s["status"] in ("idle", "done") and not S.not_started(s) and not S.unfinished(s["pane"])
     if free and busy(sessions) < T.limit("max_agents") and not any(q["project"] == s["project"] and q["task"] == s["task"] for q in queue()):
         H.send(s["pane"], text)
         return f"Sent to {s['session'][:8] or s['pane']}"

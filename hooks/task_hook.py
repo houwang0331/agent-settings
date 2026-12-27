@@ -60,6 +60,12 @@ def task_text(project: Path, task: Path | None, sid: str) -> str:
         notes.append("The goal of this task is not set. Ask the user for it, then save it with: "
                      f"python3 {T.REPO}/bin/task.py goal \"<goal>\"")
     is_cos = task == project
+    if is_cos:
+        import cos as K
+        other = K.running(own=os.environ.get("HERDR_PANE_ID", ""))
+        if other:
+            notes.append(f"Another CoS already runs in terminal {other}, and only one may run. Do no work in this session. Tell the user "
+                         "this, and ask the user to end this session and to open the other one with: p cos")
     if os.environ.get("AGENTIC_NO_CODE") and not is_cos:
         notes.append("This session may not change code, because another agent of this task may do it at the same time. Do not change any "
                      f"file in {T.REPOS} or {T.WORKTREES}, also not with a shell command and also not if a message asks for it: say so "

@@ -31,6 +31,7 @@
     </div>
     <button type="button" id="comment" hidden>Comment on this text</button>
     <div id="comments" role="group" aria-label="Comments" hidden></div>
+    <div id="failed" role="alert" hidden></div>
     <div id="notice" role="alert" hidden></div>
     <div id="write">
       <textarea id="message" rows="2" placeholder="Message" aria-label="Message"></textarea>
@@ -38,6 +39,7 @@
         <button type="button" id="send">Send</button>
         <button type="button" id="type">Type without Enter</button>
         <label id="wrap-label"><input type="checkbox" id="wrap"> Wrap lines</label>
+        <span id="manage"><button type="button" id="replace">Replace</button><button type="button" id="end">End</button></span>
       </div>
     </div>
   </section>

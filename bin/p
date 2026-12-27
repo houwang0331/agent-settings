@@ -15,6 +15,7 @@ Without a project, `p task` uses the project that contains the current folder.
 A session is its ID from `p status`, or [project] <task> if only one session of the task runs.
 """
 import argparse
+import json
 import os
 import shlex
 import subprocess
@@ -122,6 +123,27 @@ def first_message(path: str) -> str:
     return text
 
 
+def claude_folders(cmd: list[str], folders: list[Path]) -> list[str]:
+    """Options that give Claude Code access to these folders in this session.
+
+    With --add-dir, Claude Code asks in each session if the user trusts a folder that is new to it. It does not ask about folders in
+    settings, but it also does not load their skills, commands and subagents. So a folder that has some gets --add-dir, and the user
+    decides about its trust. Claude Code reads only the last --settings, so a command that already has one keeps it.
+    """
+    try:
+        path = Path(os.environ.get("CLAUDE_CONFIG_DIR") or T.HOME / ".claude") / "settings.json"
+        listed = json.loads(T.read(path) or "{}").get("permissions", {}).get("additionalDirectories", [])
+        always = {Path(x).expanduser().resolve() for x in listed if x.startswith(("/", "~"))}
+    except (ValueError, AttributeError, TypeError, RuntimeError):  # Claude Code reports a broken file itself
+        always = set()
+    folders = [f for f in folders if f.resolve() not in always]
+    own = any(x.partition("=")[0] == "--settings" for x in cmd)
+    asked = [f for f in folders if own or any((f / ".claude" / x).is_dir() for x in ("skills", "commands", "agents"))]
+    quiet = [str(f) for f in folders if f not in asked]
+    return ((["--settings", json.dumps({"permissions": {"additionalDirectories": quiet}}, ensure_ascii=False)] if quiet else [])
+            + [x for f in asked for x in ("--add-dir", str(f))])
+
+
 def agent_command(project: Path, task: Path, agent: str | None, message="") -> list[str]:
     try:
         agents = T.agents()
@@ -149,9 +171,7 @@ def agent_command(project: Path, task: Path, agent: str | None, message="") -> l
             folders.append(Path(line.strip()))
         elif line.strip():
             print(f"Worktree not found, skipped: {line.strip()}", file=sys.stderr)
-    for f in folders:
-        cmd += ["--add-dir", str(f)]
-    return cmd
+    return cmd + (claude_folders(cmd, folders) if agent == "claude" else [x for f in folders for x in ("--add-dir", str(f))])
 
 
 def signed(message: str) -> str:
@@ -163,15 +183,17 @@ def signed(message: str) -> str:
 def open_cos(a) -> None:
     import cos as K
     import herdr as H
-    try:
-        now = K.running()
-        if now:
-            H.focus(now["pane"])
-            print(f"The CoS runs in terminal {now['pane']}")
-            return
-    except H.Problem as e:
-        raise SystemExit(str(e))
-    if not a.no_open and not H.TARGET.match(os.environ.get("HERDR_PANE_ID", "")):
+    here = H.TARGET.match(os.environ.get("HERDR_PANE_ID", ""))
+    pane = K.running() if a.no_open or not here else K.claim()
+    if pane:
+        print(f"The CoS runs in terminal {pane}")
+        try:
+            H.focus(pane)
+        except H.Problem as e:
+            if "not_found" not in e.code:  # Herdr does not show it yet, because it starts now
+                raise SystemExit(str(e))
+        return
+    if not a.no_open and not here:
         raise SystemExit("Open the CoS in a Herdr terminal, because it starts the other agents there.")
     folder = K.make_folder()
     os.environ["AGENTIC_NO_CODE"] = "1"
@@ -236,7 +258,7 @@ def manage(a) -> None:
             print(M.ask(a.question))
         else:
             here, _ = T.locate(Path.cwd())
-            s = M.find(a.session, here.name if here else "")
+            s = M.find(a.session, here.name if here else "", stopped=a.cmd in ("end", "replace"))
             agreed = getattr(a, "user_agreed", False) or not K.by_agent()
             if a.cmd == "show":
                 H.focus(s["pane"])
@@ -245,16 +267,16 @@ def manage(a) -> None:
                 K.ensure_watch()
                 print(K.give(s, signed(a.message), agreed))
             elif a.cmd == "end":
-                M.end(s, a.wait, agreed)
-                print(f"Saved and ended: {s['session'][:8]}")
+                M.end(s, a.wait, agreed, a.stop)
+                print(f"Saved and ended: {M.name(s)}")
             else:
                 if a.agent and a.agent not in T.agents():
                     raise SystemExit(f"No agent '{a.agent}' in config.toml")
-                if s["pane"] == os.environ.get("HERDR_PANE_ID"):
+                if s["pane"] and s["pane"] == os.environ.get("HERDR_PANE_ID"):
                     replace_later(a, s)
                     return
-                pane = M.replace(s, a.wait, a.agent, signed(a.message), agreed)
-                print(f"Saved and ended: {s['session'][:8]}. The new session is in terminal {pane}")
+                pane = M.replace(s, a.wait, a.agent, signed(a.message), agreed, a.stop)
+                print(f"Saved and ended: {M.name(s)}. The new session is in terminal {pane}")
     except (M.Refused, H.Problem, B.Failed, ValueError) as e:
         raise SystemExit(str(e))
 
@@ -295,6 +317,7 @@ def main() -> None:
     for name, text in (("end", "save the state of a session and end it"), ("replace", "end a session and start a new one in its task")):
         s = sub.add_parser(name, help=text)
         s.add_argument("session", nargs="+", help="its ID, or [project] <task>")
+        s.add_argument("--stop", action="store_true", help=argparse.SUPPRESS)  # the page: stop the work or the question of the agent
         s.add_argument("--wait", type=float, default=600, metavar="SECONDS", help="how long the agent may finish its reply (default 600)")
         s.add_argument("--user-agreed", action="store_true", help="the user said that this may be done during a talk with the agent")
         if name == "replace":

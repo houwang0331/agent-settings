@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "lib"))
+import tasklib  # noqa: E402
+
 SID = "11111111-2222-3333-4444-555555555555"
 SID2 = "66666666-2222-3333-4444-555555555555"
 HALF = f"{datetime.now().year}H{1 if datetime.now().month < 7 else 2}"
@@ -78,9 +82,40 @@ class Base(unittest.TestCase):
             {"tool_name": tool, "tool_input": inp, "cwd": str(cwd or self.home)}))
         return out
 
+    def folders(self, out):
+        """The folders that `p task` gives Claude Code for this session"""
+        self.assertNotIn("--add-dir", out)
+        words = shlex.split(out.strip().splitlines()[-1])
+        return json.loads(words[words.index("--settings") + 1])["permissions"]["additionalDirectories"] if "--settings" in words else []
+
     def log(self):
         return subprocess.run(["git", "-C", str(self.home / "projects/demo"), "log", "--format=%s"],
                               capture_output=True, text=True).stdout
+
+
+class TestSender(Base):
+    def test_sender(self):
+        block = '\n\n<pasted_content id="3ba0">\n[from {}] use tar\n\nand more\n</pasted_content id="3ba0">\n'
+        cos = block.format("CoS")
+        for text, by in (("[from CoS] use tar", "COS"), (cos, "COS"), (block.format("script"), "SCRIPT"),
+                         (cos + "<system-reminder>x</system-reminder>", "COS"), ("use tar", "USER"),
+                         (cos + "\nIs this right?", "USER"), ("Is this right?" + cos, "USER"), ("Is this right? [from CoS] use tar", "USER"),
+                         ("This" + cos + "or this?" + cos, "USER"), (cos + cos.replace("3ba0", "4ba0"), "USER"),
+                         ('<pasted_content id="1">\nmy text [from CoS]\n</pasted_content id="1">', "USER")):
+            with self.subTest(text):
+                self.assertEqual(tasklib.sender(text), by)
+
+    def test_a_wrapped_message_in_task_md(self):
+        self.make_task()
+        long = "[from CoS] use tar " + "x" * 13000  # `pending` leaves out the middle of a long message
+        self.session(SID, [(5, "user", f'<pasted_content id="a1">\n{long}\n</pasted_content id="a1">'), (6, "assistant", "ok")])
+        self.assertIn("] COS: <pasted_content", self.cli("pending"))
+        self.cli("apply", stdin=json.dumps({"entries": [{"type": "D", "text": "Use tar."}]}))
+        self.assertIn("By CoS. Use tar.", (self.task / "TASK.md").read_text())
+        self.session(SID, [(8, "user", 'Yes, do this:\n<pasted_content id="a2">\n[from CoS] use zip\n</pasted_content id="a2">\n'), (9, "assistant", "ok")])
+        self.assertIn("] USER: Yes, do this", self.cli("pending"))
+        self.cli("apply", stdin=json.dumps({"entries": [{"type": "D", "text": "Use zip.", "replaces": "D1"}]}))
+        self.assertRegex((self.task / "TASK.md").read_text(), r"\| Replaces D1\. Use zip\.")
 
 
 class TestP(Base):
@@ -88,11 +123,50 @@ class TestP(Base):
         local = self.home / "local.toml"
         self.env["AGENTIC_CONFIG"] = str(local)
         local.write_text('[claude]\ncommand = "wrap --x claude"\neffort = "low"\n[pi]\ncommand = "pi --y"\n')
-        self.assertRegex(self.make_task(), r"&& wrap --x claude --model claude-\S+ --effort low --add-dir")
+        self.assertRegex(self.make_task(), r"&& wrap --x claude --model claude-\S+ --effort low --settings '\{")
         self.assertRegex(self.make_task("--agent", "pi"), r"&& pi --y$")
         self.run_script("bin/p", "task", "demo", "one", "--agent", "none", "--no-open", ok=False)
         local.write_text("default_agent = 'none'")
         self.run_script("bin/p", "task", "demo", "one", "--no-open", ok=False)
+
+    def test_folders_in_the_user_settings(self):
+        self.make_task()
+        project, data = f"{self.home}/projects/demo", f"{self.home}/data/agentic-code"
+        f = self.home / ".claude/settings.json"
+        f.parent.mkdir(exist_ok=True)
+        for text, want in (((REPO / "claude/settings.json").read_text(), [project]), ("{broken", [project, data]), ("[]", [project, data]),
+                           ('{"permissions": null}', [project, data]), ('{"permissions": {"additionalDirectories": ["docs", "~"]}}', [project, data]),
+                           (json.dumps({"permissions": {"additionalDirectories": [project, data + "/"]}}), [])):
+            with self.subTest(text[:60]):
+                f.write_text(text)
+                self.assertEqual(self.folders(self.run_script("bin/p", "task", "demo", "one", "--no-open")), want)
+        f.write_text((REPO / "claude/settings.json").read_text())
+        out = self.run_script("bin/p", "task", "demo", "one", "--codex", "--no-open")
+        self.assertIn(f"--add-dir {project} --add-dir {data}", out)
+        self.assertNotIn("--settings", out)
+        self.env["CLAUDE_CONFIG_DIR"] = str(self.home / "other")
+        self.assertEqual(self.folders(self.run_script("bin/p", "task", "demo", "one", "--no-open")), [project, data])
+        del self.env["CLAUDE_CONFIG_DIR"]
+        self.assertNotIn("data/agentic-code", self.run_script("bin/p", "cos", "--no-open"))
+        local = self.home / "local.toml"
+        self.env["AGENTIC_CONFIG"] = str(local)
+        for own in ("--settings mine.json", "--settings=mine.json"):
+            local.write_text(f'[claude]\ncommand = "claude {own}"\n')
+            out = self.run_script("bin/p", "task", "demo", "one", "--no-open")
+            self.assertEqual(out.count("--settings"), 1)
+            self.assertIn(f"{own} --model", out)
+            self.assertTrue(out.strip().endswith(f"--add-dir {project}"), out)
+
+    def test_a_folder_with_skills(self):
+        self.make_task()
+        for name in ("plain", "skills"):
+            (self.home / "wt" / name / ".claude").mkdir(parents=True)
+        (self.home / "wt/skills/.claude/skills").mkdir()
+        (self.task / "worktrees.txt").write_text(f"{self.home}/wt/skills\n{self.home}/wt/plain\n")
+        out = self.run_script("bin/p", "task", "demo", "one", "--no-open").strip()
+        self.assertTrue(out.endswith(f"' --add-dir {self.home}/wt/skills"), out)
+        words = shlex.split(out)
+        self.assertEqual(json.loads(words[words.index("--settings") + 1])["permissions"]["additionalDirectories"][2:], [f"{self.home}/wt/plain"])
 
     def test_create_and_open(self):
         out = self.make_task()
@@ -100,6 +174,8 @@ class TestP(Base):
         self.assertIn("Create task one", self.log())
         self.assertEqual((self.home / "projects/demo/CLAUDE.md").read_text()[:6], "# demo")
         (self.task / "worktrees.txt").write_text(f"{self.home}/repos\n/gone\n")
+        self.assertEqual(self.folders(self.run_script("bin/p", "task", "demo", "one", "--no-open")),
+                         [f"{self.home}/projects/demo", f"{self.home}/data/agentic-code", f"{self.home}/repos"])
         out = self.run_script("bin/p", "task", "demo", "one", "--codex", "--no-open")
         self.assertIn("codex --model gpt-6.1-sol -c", out)
         self.assertIn(f"--add-dir {self.home}/repos", out)
@@ -454,7 +530,7 @@ class TestHooks(Base):
         wt = self.home / "wt/app/demo-one"
         self.assertEqual((self.task / "worktrees.txt").read_text(), f"{wt}\n")
         self.assertFalse(self.guard("Edit", file_path=str(wt / "a.txt")))
-        self.assertIn(f"--add-dir {wt}", self.run_script("bin/p", "task", "demo", "one", "--no-open"))
+        self.assertIn(str(wt), self.folders(self.run_script("bin/p", "task", "demo", "one", "--no-open")))
 
 
 if __name__ == "__main__":

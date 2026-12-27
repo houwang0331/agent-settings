@@ -11,6 +11,7 @@ import os
 import re
 import select
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -40,8 +41,28 @@ def page_list() -> dict:
     return with_version(P.listing())
 
 
+ACTIONS: dict[str, dict] = {}  # ID in the list -> {what, runs, error, pane}: sessions that the user ends or replaces on the page
+ACTIONS_LOCK = threading.Lock()
+
+
 def session_list() -> dict:
-    return with_version(S.listing())
+    found = S.listing()
+    with ACTIONS_LOCK:
+        for s in found["sessions"]:
+            action = ACTIONS.get(s["id"], {})
+            s["action"], s["problem"] = action["what"] if action.get("runs") else "", action.get("error", "")
+        # where the session that replaces another one runs
+        return with_version({**found, "next": {key: a["pane"] for key, a in ACTIONS.items() if a.get("pane")}})
+
+
+def end_or_replace(key: str, what: str) -> None:
+    """Runs `p end` or `p replace` for the user. It is a program of its own, so a restart of this server does not stop it."""
+    env = {k: v for k, v in os.environ.items() if k not in ("HERDR_PANE_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENTIC_NO_CODE")}
+    r = subprocess.run([sys.executable, str(T.REPO / "bin" / "p"), what, key, "--user-agreed", "--stop"], capture_output=True, text=True,
+                       env=env, stdin=subprocess.DEVNULL, start_new_session=True)
+    pane = re.search(r"The new session is in terminal (\S+)", r.stdout)
+    with ACTIONS_LOCK:
+        ACTIONS[key] = {"what": what, "error": (r.stderr or r.stdout).strip()[-800:] if r.returncode else "", "pane": pane[1] if pane else ""}
 
 
 def chat(sid: str) -> dict:
@@ -190,16 +211,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"pane": pane, "list": session_list()})
         self.herdr(action)
 
-    def chat_seen(self, sid: str):
-        try:
-            ts = self.body()["ts"]
-            if not T.ts_key(ts):
-                raise ValueError("Bad request")
-        except (ValueError, KeyError, TypeError, AttributeError) as e:
-            self.send(400, {"error": str(e)})
-            return
-        S.mark_seen(sid, ts)
-        self.send(200, {})
+    def manage(self, key: str, what: str):
+        s = next((s for s in session_list()["sessions"] if s["id"] == key and s["managed"]), None)
+        with ACTIONS_LOCK:
+            if not s or ACTIONS.get(key, {}).get("runs"):
+                self.send(409, {"error": "This session is already being ended or replaced." if s else "This session is not open any more."})
+                return
+            ACTIONS[key] = {"what": what, "runs": True}
+        threading.Thread(target=end_or_replace, args=(key, what)).start()
+        self.send(200, {"list": session_list()})
 
     def page_text(self, pid: str):
         page = P.find(pid)
@@ -258,11 +278,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         seen = re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/seen/(\d{1,20})", self.path)
         terminal = re.fullmatch(r"/api/terminals/([^/]+)/(message|type|keys)", self.path)
-        read = re.fullmatch(r"/api/chat/([0-9a-f-]{36})/seen", self.path)
+        manage = re.fullmatch(r"/api/sessions/([\w:-]{4,60})/(end|replace)", self.path)
         if terminal:
             self.terminal_input(terminal[1], terminal[2])
-        elif read:
-            self.chat_seen(read[1])
+        elif manage:
+            self.manage(manage[1], manage[2])
         elif self.path == "/api/sessions":
             self.start_session()
         elif seen:
