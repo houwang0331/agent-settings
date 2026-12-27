@@ -83,6 +83,7 @@ function drawSession() {
   if ($("comments").dataset.session !== s.session) drawComments(s);
   $("comments").hidden = !commentsOf(s).length;
   labelSend(s);
+  $("message").placeholder = "Message";
   if (now === "chat") drawChat(s);
 }
 
@@ -144,6 +145,30 @@ function update(box, parts) {
   }
 }
 
+/** The answers to choose from: the last list of the response, if it ends with "Chat about it". */
+function answersOf(card) {
+  const list = [...card.querySelectorAll(":scope > .body ol")].at(-1);
+  return list?.children.length > 1 && /^chat about it\W*$/i.test(list.lastElementChild.textContent.trim()) ? list : null;
+}
+
+/** Shows the answers of this list as buttons in its place. The message field is the last answer, "Chat about it". Without a list, the old buttons become a list again. */
+function drawAnswers(list) {
+  const old = $("chat").querySelector(".answers");
+  $("message").placeholder = list ? "Chat about it" : "Message";
+  if (old && old.previousElementSibling === list) return;
+  if (old) {
+    old.previousElementSibling.hidden = false;
+    old.remove();
+  }
+  if (!list) return;
+  list.hidden = true;
+  list.after(el("div", { className: "answers", role: "group", ariaLabel: "Answers" }, ...[...list.children].slice(0, -1).map((item, i) => {
+    const text = `${list.start + i}. ${item.textContent.trim().replace(/\s+/g, " ")}`;
+    return el("button", { type: "button", onclick: () => send("message", false, text) },
+      el("span", {}, `${list.start + i}.`), el("span", {}, ...item.cloneNode(true).childNodes));
+  })));
+}
+
 function ended(s) {
   if (s.status !== "ended") return "";
   const text = s.note || (s.needs ? "This agent stopped without a normal end. Replace it to continue its work, or end it."
@@ -174,6 +199,8 @@ function drawChat(s) {
     s.status === "working" ? el("p", { className: "note" }, "The agent is working") : "",
     s.status === "blocked" ? el("p", { className: "note waiting" }, "The agent waits for you. Open the terminal view to answer.") : ""];
   const changed = [...drawnChat.keys()].at(-1) !== [...old.keys()].at(-1);
+  const yourTurn = s.pane && last?.role === "agent" && !waiting.length && !["working", "blocked", "ended"].includes(s.status);
+  drawAnswers(yourTurn ? answersOf([...drawnChat.values()].at(-1)) : null);
   update(box, parts.filter(Boolean));
   if (first || (changed && atEnd)) { // show a new response from its start
     const newest = [...drawnChat.values()].at(-1);
@@ -377,7 +404,7 @@ async function addImages(files) {
 
 async function act(what, body) {
   const s = open();
-  const buttons = [...$("session").querySelectorAll("#keys button, #write button, #notice button")];
+  const buttons = [...$("session").querySelectorAll("#keys button, #write button, #notice button, .answers button")];
   buttons.forEach((b) => { b.disabled = true; });
   try {
     const r = await api(`/api/terminals/${s.pane}/${what}`, { method: "POST", body: JSON.stringify(body) });
@@ -393,11 +420,12 @@ async function act(what, body) {
   }
 }
 
-async function send(what, force = false) {
+/** Sends the message field with the comments and images. An answer that the user chose comes first. */
+async function send(what, force = false, answered = "") {
   const s = open();
   const comments = commentsOf(s);
   const added = images.get(openId) || [];
-  const text = [withComments(comments, $("message").value), added.map((i) => `Image: ${i.path}`).join("\n")].filter((x) => x.trim()).join("\n\n");
+  const text = [answered, withComments(comments, $("message").value), added.map((i) => `Image: ${i.path}`).join("\n")].filter((x) => x.trim()).join("\n\n");
   $("notice").hidden = true;
   if (uploads) {
     say("Wait until the image is added.", 5000);
@@ -416,7 +444,7 @@ async function send(what, force = false) {
   if (answer.unfinished) {
     if (open() !== s && open()?.pane !== s.pane) return;
     $("notice").replaceChildren(`Not sent yet. The terminal's input field, or an open menu, already shows: “${answer.unfinished.slice(0, 200)}”`, el("br"),
-      el("button", { type: "button", onclick: () => send(what, true) }, "Send anyway, after that text"),
+      el("button", { type: "button", onclick: () => send(what, true, answered) }, "Send anyway, after that text"),
       el("button", { type: "button", onclick: () => { $("notice").hidden = true; choose("terminal"); } }, "Look at the terminal"));
     $("notice").hidden = false;
     return;
