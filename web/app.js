@@ -171,7 +171,7 @@ function drawChat(s) {
   const parts = [chat.left_out ? el("p", { className: "note" }, `${chat.left_out} older messages are not shown.`) : "", ...drawnChat.values(),
     ...waiting.map((m) => m.bubble ||= bubble(m.text, "Sent")),
     ended(s),
-    s.status === "working" ? el("p", { className: "note" }, "The agent works. Its response appears here when it is finished.") : "",
+    s.status === "working" ? el("p", { className: "note" }, "The agent is working") : "",
     s.status === "blocked" ? el("p", { className: "note waiting" }, "The agent waits for you. Open the terminal view to answer.") : ""];
   const changed = [...drawnChat.keys()].at(-1) !== [...old.keys()].at(-1);
   update(box, parts.filter(Boolean));
