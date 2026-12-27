@@ -17,6 +17,9 @@ let drawnChat = new Map(); // message -> its element, so that an open part or a 
 const drafts = new Map(); // the words typed for each session
 const sent = new Map(); // messages that are sent, but not in the history yet, for each session
 
+const images = new Map(); // images that are not sent yet, for each session: [{path, address}]
+let uploads = 0; // images on their way to the server
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const COS = "cos"; // the project, the task and the address of the agent that manages all tasks
 const cos = () => list.sessions.find((s) => s.project === COS && s.pane); // the page follows it when its session is replaced
@@ -73,7 +76,7 @@ function drawSession() {
   $("terminal").hidden = now !== "terminal";
   $("type").hidden = $("wrap-label").hidden = now !== "terminal";
   $("write").hidden = !s.pane && !s.managed;
-  $("message").hidden = $("send").hidden = !s.pane;
+  $("message").hidden = $("send").hidden = $("image").hidden = !s.pane;
   $("end").hidden = $("replace").hidden = !s.managed || Boolean(s.action);
   $("failed").hidden = !s.problem;
   $("failed").textContent = s.problem;
@@ -83,8 +86,24 @@ function drawSession() {
   if (now === "chat") drawChat(s);
 }
 
+/** A message of the user. An image is a line with its path, because a terminal takes only text. */
 function bubble(text, note = "") {
-  return el("div", { className: "mine" }, text, note ? el("small", {}, note) : "");
+  const found = [];
+  const words = text.replace(/^Image: .*\/images\/(\d{8}-\d{6}-[0-9a-f]{6}\.(?:png|jpg))$/gm, (_, name) => { found.push(name); return ""; }).trim();
+  return el("div", { className: "mine" }, words, ...found.map(sentImage), note ? el("small", {}, note) : "");
+}
+
+function sentImage(name) {
+  const place = el("span", {}, "[Image]");
+  api(`/api/images/${name}`).then(async (r) => {
+    if (!r.ok) {
+      place.textContent = "[Image, deleted after 1 day]";
+      return;
+    }
+    const address = URL.createObjectURL(await r.blob());
+    place.replaceWith(el("img", { alt: "Image", src: address, onload: () => URL.revokeObjectURL(address) }));
+  }).catch(() => {}); // the server does not run, and the page says so
+  return place;
 }
 
 /** A message that the CoS or a script sent to the agent. It is closed, because the user did not write it. */
@@ -150,7 +169,7 @@ function drawChat(s) {
   const waiting = (sent.get(s.pane) || []).filter((m) => !last || Date.parse(m.at) > Date.parse(last.ts));
   sent.set(s.pane, waiting);
   const parts = [chat.left_out ? el("p", { className: "note" }, `${chat.left_out} older messages are not shown.`) : "", ...drawnChat.values(),
-    ...waiting.map((m) => bubble(m.text, "Sent")),
+    ...waiting.map((m) => m.bubble ||= bubble(m.text, "Sent")),
     ended(s),
     s.status === "working" ? el("p", { className: "note" }, "The agent works. Its response appears here when it is finished.") : "",
     s.status === "blocked" ? el("p", { className: "note waiting" }, "The agent waits for you. Open the terminal view to answer.") : ""];
@@ -223,6 +242,7 @@ function go(id, keep = false) {
   $("chat").replaceChildren();
   $("screen").textContent = "";
   $("notice").hidden = $("comment").hidden = true;
+  drawImages();
   if (!keep) history.pushState(null, "", id ? `/?${id}` : "/");
   drawList();
   drawSession();
@@ -315,6 +335,44 @@ function withComments(comments, text) {
   return ["My comments on your response:", ...parts, text.trim()].filter(Boolean).join("\n\n");
 }
 
+// ---------------------------------------------------------------- images for a message
+
+function drawImages() {
+  const all = images.get(openId) || [];
+  $("images").hidden = !all.length;
+  $("images").replaceChildren(...all.map((image, i) => el("div", {}, el("img", { src: image.address, alt: `Image ${i + 1}` }),
+    el("button", { type: "button", ariaLabel: `Remove image ${i + 1}`, onclick: () => { all.splice(i, 1); drawImages(); } }, "Remove"))));
+}
+
+/** Draws the image again, at most 2000 pixels wide and high. This also removes the place where a photo was taken. */
+async function smaller(file) {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 2000 / Math.max(image.width, image.height));
+  const canvas = el("canvas", { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
+  canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise((r) => { canvas.toBlob(r, file.type === "image/jpeg" ? "image/jpeg" : "image/png", 0.9); });
+}
+
+async function addImages(files) {
+  const id = openId;
+  for (const file of files) {
+    uploads += 1;
+    say("Adding the image…");
+    try {
+      const blob = await smaller(file).catch(() => { throw new Error("The browser cannot read this image."); });
+      const r = await api("/api/images", { method: "POST", body: blob });
+      const answer = await r.json();
+      if (!r.ok) throw new Error(answer.error);
+      images.set(id, [...(images.get(id) || []), { path: answer.path, address: URL.createObjectURL(blob) }]);
+      say("");
+    } catch (e) {
+      say(e.message, 8000);
+    }
+    uploads -= 1;
+  }
+  drawImages();
+}
+
 // ---------------------------------------------------------------- input
 
 async function act(what, body) {
@@ -338,8 +396,13 @@ async function act(what, body) {
 async function send(what, force = false) {
   const s = open();
   const comments = commentsOf(s);
-  const text = withComments(comments, $("message").value);
+  const added = images.get(openId) || [];
+  const text = [withComments(comments, $("message").value), added.map((i) => `Image: ${i.path}`).join("\n")].filter((x) => x.trim()).join("\n\n");
   $("notice").hidden = true;
+  if (uploads) {
+    say("Wait until the image is added.", 5000);
+    return;
+  }
   if (!s || !text.trim()) return;
   const empty = comments.findIndex((c) => !c.text.trim());
   if (empty >= 0) {
@@ -347,6 +410,7 @@ async function send(what, force = false) {
     $("comments").querySelectorAll("textarea")[empty].focus();
     return;
   }
+  const id = openId;
   const answer = await act(what, { text, force });
   if (!answer) return;
   if (answer.unfinished) {
@@ -357,6 +421,8 @@ async function send(what, force = false) {
     $("notice").hidden = false;
     return;
   }
+  images.delete(id);
+  drawImages();
   if (comments.length) saveComments(s, commentsOf(s).slice(comments.length));
   if (what === "message") sent.set(s.pane, [...(sent.get(s.pane) || []), { text, at: answer.at }]);
   if (open()?.pane === s.pane) $("message").value = "";
@@ -465,6 +531,16 @@ $("end").onclick = () => askManage("end");
 $("replace").onclick = () => askManage("replace");
 $("type").onclick = () => send("type");
 $("message").onkeydown = sendKey;
+$("message").onpaste = (e) => {
+  const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+  if (files.length) e.preventDefault(), addImages(files);
+};
+$("image").onclick = () => $("file").click();
+$("file").onchange = () => {
+  const files = [...$("file").files];
+  $("file").value = ""; // so that the same image can be chosen again
+  addImages(files);
+};
 $("comment").onpointerdown = (e) => e.preventDefault(); // keep the selection
 $("comment").onclick = addComment;
 $("wrap").checked = matchMedia("(max-width: 860px)").matches;

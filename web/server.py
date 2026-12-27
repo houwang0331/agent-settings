@@ -151,6 +151,9 @@ class Handler(BaseHTTPRequestHandler):
             page = P.find(m[1])
             found = P.picture(page, query.get("src", [""])[0]) if page else None
             self.send(200, *found) if found else self.send(404, {"error": "There is no such picture."})
+        elif url.path.startswith("/api/images/"):
+            found = C.image(url.path.removeprefix("/api/images/"))
+            self.send(200, *found) if found else self.send(404, {"error": "This image is deleted."})
         elif url.path == "/api/watch":
             self.watch({k: v[0] for k, v in query.items()})
         elif url.path == "/api/agents":
@@ -172,6 +175,16 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < size <= 100_000:
             raise ValueError("The text is too long.")
         return json.loads(self.rfile.read(size))
+
+    def save_image(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= C.IMAGE_BYTES:
+            self.send(400, {"error": f"An image can have at most {C.IMAGE_BYTES // 1_000_000} MB."})
+            return
+        try:
+            self.send(200, C.save_image(self.rfile.read(size)))
+        except ValueError as e:
+            self.send(400, {"error": str(e)})
 
     def terminal_input(self, pane: str, what: str):
         """Send what the user typed or pressed on the page to the terminal."""
@@ -283,6 +296,8 @@ class Handler(BaseHTTPRequestHandler):
             self.terminal_input(terminal[1], terminal[2])
         elif manage:
             self.manage(manage[1], manage[2])
+        elif self.path == "/api/images":
+            self.save_image()
         elif self.path == "/api/sessions":
             self.start_session()
         elif seen:
@@ -298,6 +313,12 @@ class Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+
+def delete_images() -> None:
+    while True:
+        C.delete_old_images()
+        time.sleep(1800)
 
 
 def bind() -> Server:
@@ -319,6 +340,7 @@ def main():
         server = bind()
         info = C.DATA / "server.json"
         T.write_atomic(info, json.dumps({"port": server.server_address[1], "pid": os.getpid()}))
+        threading.Thread(target=delete_images, daemon=True).start()
         try:
             server.serve_forever(poll_interval=0.2)
         finally:

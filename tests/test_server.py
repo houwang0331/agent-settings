@@ -1,7 +1,10 @@
 import json
+import os
+import time
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from test_tasks import SID, Base
 
@@ -22,7 +25,8 @@ class PageBase(Base):
         port = json.loads((self.data / "server.json").read_text())["port"]
         if token:
             headers["X-Card-Token"] = (self.data / "token").read_text()
-        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", body and json.dumps(body).encode(), headers)
+        body = body if isinstance(body, bytes) else body and json.dumps(body).encode()
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", body, headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.status, r.read(), r.headers
@@ -114,6 +118,50 @@ class TestServer(PageBase):
             urllib.request.urlopen(ask, timeout=30)
         with answer.exception as e:
             self.assertFalse([h for h in e.headers if h.lower().startswith("access-control-")])
+
+    def test_images(self):
+        self.start(f'tailscale_login = "{LOGIN}"')
+        folder, png, jpg = self.home / "data/agentic-code/images", b"\x89PNG\r\n\x1a\n1", b"\xff\xd8\xff2"
+        for data, kind, end in ((png, "image/png", ".png"), (jpg, "image/jpeg", ".jpg")):
+            status, answer, _ = self.http("/api/images", data)
+            saved = json.loads(answer)
+            self.assertEqual((status, Path(saved["path"]).read_bytes(), Path(saved["path"]).parent), (200, data, folder))
+            self.assertTrue(saved["name"].endswith(end))
+            status, answer, headers = self.http(f"/api/images/{saved['name']}")
+            self.assertEqual((status, answer, headers["Content-Type"]), (200, data, kind))
+        self.assertEqual((folder.stat().st_mode & 0o777, Path(saved["path"]).stat().st_mode & 0o777), (0o700, 0o600))
+        for bad in (b"<svg onload=alert(1)>", b"GIF89a", b"text"):
+            self.assertEqual(self.http("/api/images", bad)[0], 400)
+        self.assertEqual(self.http("/api/images", png, **{"Content-Length": "15000001"})[0], 400)
+        self.assertEqual(len(list(folder.iterdir())), 2)
+        (folder / "notes.png").write_bytes(png)
+        for name in ("notes.png", "../cards/token", "..%2Fcards%2Ftoken", "20260101-000000-abcdef.png"):
+            self.assertEqual(self.http(f"/api/images/{name}")[0], 404)
+        # the same checks as for all other requests
+        shown = f"/api/images/{saved['name']}"
+        for path, body in (("/api/images", png), (shown, None)):
+            self.assertEqual(self.http(path, body, token=False)[0], 403)
+            self.assertEqual(self.device(path, body), 200)
+            self.assertEqual(self.device(path, body, Tailscale_User_Login="other-login"), 403)
+            self.assertEqual(self.device(path, body, X_Page=None), 403)
+            self.assertEqual(self.device(path, body, Origin="https://evil.example"), 403)
+
+    def test_images_are_deleted_after_a_day(self):
+        self.start()
+        folder, png = self.home / "data/agentic-code/images", b"\x89PNG\r\n\x1a\n1"
+        names = [json.loads(self.http("/api/images", png)[1])["name"] for _ in range(3)]
+        (folder / "notes.png").write_bytes(png)
+        for name, hours in ((names[0], 25), (names[1], 23), ("notes.png", 99)):
+            os.utime(folder / name, (time.time() - hours * 3600,) * 2)
+        new = json.loads(self.http("/api/images", png)[1])["name"]
+        self.assertEqual({f.name for f in folder.iterdir()}, {names[1], names[2], new, "notes.png"}, "a file of the user stays")
+        os.utime(folder / names[2], (time.time() - 25 * 3600,) * 2)
+        self.run_script("bin/page.py", "stop")
+        self.run_script("bin/page.py", "open")
+        end = time.time() + 5
+        while (folder / names[2]).exists() and time.time() < end:
+            time.sleep(0.05)
+        self.assertEqual({f.name for f in folder.iterdir()}, {names[1], new, "notes.png"})
 
     def test_open_and_stop(self):
         first = self.run_script("bin/page.py", "open")
