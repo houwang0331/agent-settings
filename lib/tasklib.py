@@ -41,6 +41,7 @@ ENTRY = re.compile(r"^- ([DSRKP])(\d+) \| ")
 BY_COS = "By CoS. "  # starts the text of a decision that the CoS (chief of staff) made, and not the user
 REPLACES = re.compile(rf"\| (?:{re.escape(BY_COS)})?Replaces ([DR]\d+)\.")
 MARKS = {"[from CoS]": "COS", "[from script]": "SCRIPT"}  # the first words of a message that the user did not write
+PASTED = re.compile(r'<pasted_content id="([^"]*)">(.*?)</pasted_content id="\1">', re.S)
 NOT_AGENTS = {"background", "limits"}  # parts of the configuration that are not an agent
 HALF_YEAR = re.compile(r"\d{4}H[12]\Z")
 COS = "cos"  # the name of the project and the task of the CoS
@@ -342,7 +343,13 @@ def is_prompt(e: dict) -> bool:
 
 
 def sender(text: str) -> str:
-    """USER, COS or SCRIPT: who wrote a prompt"""
+    """USER, COS or SCRIPT: who wrote a prompt, with or without the marks that Claude Code puts around a long message.
+
+    A message of the CoS or a script is one block as a whole. If there is more text around the block, the user pasted it.
+    """
+    text = re.sub(r"<system-reminder>.*?</system-reminder>", "", text, flags=re.S).strip()
+    block = PASTED.fullmatch(text)
+    text = block[2] if block else text
     return next((who for mark, who in MARKS.items() if text.lstrip().startswith(mark)), "USER")
 
 

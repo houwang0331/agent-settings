@@ -59,10 +59,11 @@ def task_sessions(task: Path) -> dict:
 
 def show(e: dict, path: Path) -> str:
     text = e["input"].get("text", "") if e["kind"] == "prompt" else e["output"]
+    who = T.sender(text) if e["kind"] == "prompt" else "AGENT"
     if len(text) > EVENT_CHARS:
         half = EVENT_CHARS // 2
         text = f"{text[:half]}\n[... {len(text) - EVENT_CHARS} characters left out; full text in {path} ...]\n{text[-half:]}"
-    return f"[{e['ts']}] {T.sender(text) if e['kind'] == 'prompt' else 'AGENT'}: {text}\n"
+    return f"[{e['ts']}] {who}: {text}\n"
 
 
 # --------------------------------------------------------------------------- batches

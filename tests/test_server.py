@@ -90,17 +90,24 @@ class TestServer(PageBase):
 
     def test_requests_of_other_websites(self):
         self.start(f'tailscale_login = "{LOGIN}"')
-        seen, body = f"/api/chat/{SID}/seen", {"ts": "2026-12-01T10:00:00Z"}
-        self.assertEqual(self.device(seen, body, Origin="http://my-computer"), 200)
-        self.assertEqual(self.device(seen, body, Origin="https://my-computer.example.ts.net", Host="my-computer.example.ts.net"), 200)
+        end, body = f"/api/sessions/{SID}/end", {"x": 1}  # 409: the request is allowed, but there is no such session
+        self.assertEqual(self.device(end, body, Origin="http://my-computer"), 409)
+        self.assertEqual(self.device(end, body, Origin="https://my-computer.example.ts.net", Host="my-computer.example.ts.net"), 409)
+        for path in (end, f"/api/sessions/{SID}/replace"):
+            self.assertEqual(self.http(path, body)[0], 409)
+            self.assertEqual(self.http(path, body, token=False)[0], 403)
+            self.assertEqual(self.device(path, body, Tailscale_User_Login="other-login"), 403)
+            self.assertEqual(self.device(path, body, Tailscale_User_Login=None), 403)
+            self.assertEqual(self.device(path, body, Origin="https://evil.example"), 403)
+            self.assertEqual(self.device(path, body, X_Page=None), 403)
         for origin in ("https://evil.example", "http://my-computer:3000", "http://my-computer.evil.example", "null", ""):
             with self.subTest(origin=origin):
-                self.assertEqual(self.device(seen, body, Origin=origin), 403)
+                self.assertEqual(self.device(end, body, Origin=origin), 403)
                 self.assertEqual(self.device(Origin=origin), 403)
-        for path, data in ((seen, body), ("/api/quit", {"x": 1}), ("/api/ping", None)):
+        for path, data in ((end, body), ("/api/quit", {"x": 1}), ("/api/ping", None)):
             self.assertEqual(self.device(path, data, X_Page=None), 403)  # a form or a picture of another website
         port = json.loads((self.data / "server.json").read_text())["port"]
-        ask = urllib.request.Request(f"http://127.0.0.1:{port}{seen}", method="OPTIONS", headers={
+        ask = urllib.request.Request(f"http://127.0.0.1:{port}{end}", method="OPTIONS", headers={
             "Host": "my-computer", "Tailscale-User-Login": LOGIN, "Origin": "https://evil.example",
             "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "x-page"})
         with self.assertRaises(urllib.error.HTTPError) as answer:  # a browser asks this before it sends X-Page

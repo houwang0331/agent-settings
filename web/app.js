@@ -11,6 +11,7 @@ let screen = null; // {screen, version} of the open terminal
 let openId = idInAddress();
 let view = ""; // "chat" or "terminal" if the user chose one, otherwise the page chooses
 let panel = ""; // "start" while the page shows how to start a session
+let replaced = ""; // the session that the user replaces, so that the page opens the new one
 let request = new AbortController();
 let drawnChat = new Map(); // message -> its element, so that an open part or a selection stays when a message is added
 const drafts = new Map(); // the words typed for each session
@@ -24,19 +25,21 @@ const shownView = (s) => (!s?.pane ? "chat" : !s.session ? "terminal" : view || 
 
 // ---------------------------------------------------------------- the list
 
+/** The words for a session that needs the user are the same as in \`p status\`. */
+const stateOf = (s) => (s.action ? (s.action === "end" ? "Saving and ending" : "Saving and replacing") : s.needs ? s.needs[0].toUpperCase() + s.needs.slice(1) : STATES[s.status] || s.status);
+
 function link(s) {
-  const state = s.needs && s.status !== "blocked" ? "New response" : STATES[s.status] || s.status;
   return row(`/?${s.id}`, s === open(), () => go(s.id),
-    el("b", {}, s.needs ? dot("Needs you") : "", s.title), el("small", {}, `${s.agent} · ${state}`));
+    el("b", {}, s.needs ? dot("Needs you") : "", s.title), el("small", {}, [s.agent, stateOf(s)].filter(Boolean).join(" · ")));
 }
 
 function drawList() {
-  const running = list.sessions.filter((s) => s.pane); // sorted by their start, the newest first
+  const running = list.sessions.filter((s) => s.pane || s.needs); // also agents that stopped; sorted by their start, the newest first
   const all = running.filter((s) => s.project !== COS);
   const boss = cos();
   $("cos").replaceChildren(row(`/?${COS}`, openId === COS || (boss && boss === open()), () => (boss ? go(COS) : startForm(COS, COS)),
     el("b", {}, boss?.needs ? dot("Needs you") : "", "CoS"),
-    el("small", {}, boss ? `Manages your tasks · ${boss.agent} · ${boss.needs && boss.status !== "blocked" ? "New response" : STATES[boss.status] || boss.status}` : "Not running. Start it here.")));
+    el("small", {}, boss ? `Manages your tasks · ${boss.agent} · ${stateOf(boss)}` : "Not running. Start it here.")));
   drawTree("", all, list.tasks.filter(([project]) => project !== COS), link, (project, task) => el("button", { type: "button", className: "start", title: "Start a session",
     ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
   $("problem").hidden = !list.problem;
@@ -60,8 +63,8 @@ function drawSession() {
     return;
   }
   $("title").textContent = s.project === COS ? "CoS" : s.title;
-  $("state").textContent = STATES[s.status] || s.status;
-  $("state").className = s.status === "blocked" ? "waiting" : "";
+  $("state").textContent = stateOf(s);
+  $("state").className = s.needs && s.needs !== "waits for your reply" ? "waiting" : "";
   $("where").textContent = ` · ${s.project === COS ? "Manages your tasks" : [s.project, s.task].filter(Boolean).join(" / ") || "Other"} · ${s.agent}`;
   $("views").hidden = !(s.pane && s.session);
   $("to-chat").setAttribute("aria-pressed", now === "chat");
@@ -69,7 +72,11 @@ function drawSession() {
   $("chat").hidden = now !== "chat";
   $("terminal").hidden = now !== "terminal";
   $("type").hidden = $("wrap-label").hidden = now !== "terminal";
-  $("write").hidden = !s.pane;
+  $("write").hidden = !s.pane && !s.managed;
+  $("message").hidden = $("send").hidden = !s.pane;
+  $("end").hidden = $("replace").hidden = !s.managed || Boolean(s.action);
+  $("failed").hidden = !s.problem;
+  $("failed").textContent = s.problem;
   if ($("comments").dataset.session !== s.session) drawComments(s);
   $("comments").hidden = !commentsOf(s).length;
   labelSend(s);
@@ -118,10 +125,17 @@ function update(box, parts) {
   }
 }
 
+function ended(s) {
+  if (s.status !== "ended") return "";
+  const text = s.note || (s.needs ? "This agent stopped without a normal end. Replace it to continue its work, or end it."
+    : "This session does not run in Herdr now, so you can only read it.");
+  return el("p", { className: s.needs ? "note waiting" : "note" }, text);
+}
+
 function drawChat(s) {
   const box = $("chat");
   if (!chat) {
-    box.replaceChildren();
+    box.replaceChildren(ended(s));
     return;
   }
   const first = !box.childElementCount;
@@ -137,7 +151,7 @@ function drawChat(s) {
   sent.set(s.pane, waiting);
   const parts = [chat.left_out ? el("p", { className: "note" }, `${chat.left_out} older messages are not shown.`) : "", ...drawnChat.values(),
     ...waiting.map((m) => bubble(m.text, "Sent")),
-    s.status === "ended" ? el("p", { className: "note" }, "This session does not run in Herdr now, so you can only read it.") : "",
+    ended(s),
     s.status === "working" ? el("p", { className: "note" }, "The agent works. Its response appears here when it is finished.") : "",
     s.status === "blocked" ? el("p", { className: "note waiting" }, "The agent waits for you. Open the terminal view to answer.") : ""];
   const changed = [...drawnChat.keys()].at(-1) !== [...old.keys()].at(-1);
@@ -147,14 +161,34 @@ function drawChat(s) {
     if (last?.role === "agent") box.scrollTop = newest.offsetTop - box.offsetTop - 8;
     else box.scrollTop = box.scrollHeight;
   } else if (atEnd) box.scrollTop = box.scrollHeight;
-  markRead(s);
 }
 
-function markRead(s) {
-  const last = chat?.messages.at(-1);
-  if (!s.unread || last?.role !== "agent" || document.hidden || shownView(s) !== "chat") return;
-  s.unread = false;
-  api(`/api/chat/${s.session}/seen`, { method: "POST", body: JSON.stringify({ ts: last.ts }) });
+/** Asks once, and then ends or replaces the open session. */
+function askManage(what) {
+  const s = open();
+  const works = s.status === "working" ? "The agent works now, and this stops its work. " : s.status === "blocked" ? "The agent waits at a question, and this cancels the question. " : "";
+  const text = s.note ? { end: "Remove this work? No agent gets it.", replace: "Start an agent with this work?" }[what]
+    : works + { end: "End this session? Its state is saved in TASK.md first. It then leaves the list, and its history stays.",
+      replace: "Replace this session? Its state is saved in TASK.md first. A new session of the same agent then continues the task." }[what];
+  $("notice").replaceChildren(text, el("br"),
+    el("button", { type: "button", onclick: () => manage(s, what) }, what === "end" ? "End" : "Replace"),
+    el("button", { type: "button", onclick: () => { $("notice").hidden = true; } }, "Cancel"));
+  $("notice").hidden = false;
+}
+
+async function manage(s, what) {
+  $("notice").hidden = true;
+  replaced = what === "replace" ? s.id : "";
+  try {
+    const r = await api(`/api/sessions/${s.id}/${what}`, { method: "POST", body: "{}" });
+    const answer = await r.json();
+    if (!r.ok) throw new Error(answer.error);
+    list = answer.list;
+    drawList();
+    drawSession();
+  } catch (e) {
+    say(e.message, 8000);
+  }
 }
 
 /** Long lines wrap and stay under the start of their own text, and separator lines are cut. */
@@ -406,6 +440,12 @@ async function listen() {
           $("chat").replaceChildren();
         }
         drawList();
+        const next = list.next[replaced];
+        if (next) {
+          const here = openId === replaced;
+          replaced = "";
+          if (here) go(next);
+        }
       }
       if (news.list || news.chat) drawSession();
       if (news.screen) drawScreen();
@@ -421,6 +461,8 @@ async function listen() {
 $("keys").append(...KEYS.map(([label, key = label]) =>
   el("button", { type: "button", onclick: () => act("keys", { keys: [key], screen: screen?.screen || "" }) }, label)));
 $("send").onclick = () => send("message");
+$("end").onclick = () => askManage("end");
+$("replace").onclick = () => askManage("replace");
 $("type").onclick = () => send("type");
 $("message").onkeydown = sendKey;
 $("comment").onpointerdown = (e) => e.preventDefault(); // keep the selection
@@ -431,7 +473,6 @@ $("to-chat").onclick = () => choose("chat");
 $("to-terminal").onclick = () => choose("terminal");
 $("back").onclick = () => go("");
 addEventListener("popstate", () => go(idInAddress(), true));
-document.addEventListener("visibilitychange", () => { const s = open(); if (s && !document.hidden) markRead(s); });
 
 drawSession();
 listen();

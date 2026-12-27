@@ -6,7 +6,6 @@
   hosts             the names of this computer in Tailscale, one per line; used only with `tailscale_login` in the configuration
   pages/            Markdown files to read; see pagelib.py
   terminals.json    which session runs in which terminal; see sessionlib.py
-  seen.json         which responses the user has read; see sessionlib.py
 """
 from __future__ import annotations
 

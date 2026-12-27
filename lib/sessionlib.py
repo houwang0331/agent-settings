@@ -4,7 +4,9 @@ The messages come from the session history, which the Stop hook saves after each
 
 <data>/cards/
   terminals.json   terminal ID -> {tool: [session ID, time of the first link]}, written by the hooks of the agents
-  seen.json        {"since": time, "sessions": {session ID: time of the newest response that the user has read}}
+  starts.json      terminal ID -> {at, message, no_code}: agents that `start` opened and that did not start their work yet
+  stopped.json     session ID -> {project, task, agent, at}: agents that stopped without a normal end. Work that no agent could get has
+                   its own ID, and also `work`, `reason`, `no_code` and `start` (the name of the agent in config.toml)
 """
 from __future__ import annotations
 
@@ -25,12 +27,15 @@ import tasklib as T
 sys.path.insert(0, str(T.REPO / "session-history"))
 import save_sessions  # noqa: E402
 
-TERMINALS, SEEN, OPENED = C.DATA / "terminals.json", C.DATA / "seen.json", C.DATA / "opened.json"
+TERMINALS, OPENED = C.DATA / "terminals.json", C.DATA / "opened.json"
+STARTS, STOPPED = C.DATA / "starts.json", C.DATA / "stopped.json"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}\Z")
 DAYS = 30
 MESSAGES = 100  # the newest messages of a session that the page shows
 TAIL = 1_500_000  # bytes at the end of an agent's own log that are enough for its newest messages
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
+LIMIT_TEXT = re.compile(r"hit your [^\n]{0,30}limit|usage limit", re.I)
+START_SECONDS = 60  # an agent that did not start its work after this time needs the user
 _cache: dict[Path, tuple] = {}
 _lock = threading.Lock()
 
@@ -94,7 +99,7 @@ def read_events(events) -> dict:
         elif e["kind"] == "prompt":
             turn = None  # a message from the program also ends the turn, but it is not shown
             if T.is_prompt(e) and user_text(e):
-                by = T.sender(user_text(e)) if T.is_user_request(e) else ""
+                by = T.sender(e["input"]["text"]) if T.is_user_request(e) else ""
                 out["messages"].append({"role": "user", "text": user_text(e), "ts": e["ts"], "by": by})
         elif e["kind"] == "reply" and e["output"].strip():
             if turn:
@@ -154,9 +159,26 @@ def messages(s: dict) -> list[dict]:
     return out
 
 
-def led_by(s: dict) -> str:
-    """Who wrote the newest request to this agent: USER, COS, SCRIPT, or "" if there is none"""
-    return next((m["by"] for m in reversed(messages(s)) if m["role"] == "user" and m["by"]), "")
+def stopped_by_limit(s: dict) -> bool:
+    """The last answer of the session is only the message of a usage limit"""
+    last = (messages(s) or [None])[-1]
+    return bool(last and last["role"] == "agent" and len(last["text"]) < 400 and LIMIT_TEXT.search(last["text"]))
+
+
+def needs(s: dict) -> str:
+    """Why it is the user's turn in this session, in the words of `p status`, or "". The page shows a red dot for it."""
+    if s["status"] == "blocked":
+        return "waits for you"
+    if s["status"] not in ("idle", "done"):
+        return ""
+    if waited := not_started(s):
+        return "not started" if waited > START_SECONDS else ""
+    return "usage limit" if stopped_by_limit(s) else "waits for your reply"
+
+
+def session_id(s: dict) -> str:
+    """listing() gives a session without saved messages no session ID, for example in its first turn"""
+    return s["session"] or (s["id"] if SESSION_ID.match(s["id"]) else "")
 
 
 def codex_titles() -> dict[str, str]:
@@ -193,24 +215,6 @@ def chat(sid: str) -> dict | None:
 # --------------------------------------------------------------------------- what the user has read
 
 
-def seen() -> dict:
-    if not SEEN.exists():
-        C.prepare()
-        with T.lock(C.DATA):
-            if not SEEN.exists():  # responses from before the first use of the page count as read
-                T.write_atomic(SEEN, json.dumps({"since": T.now(), "sessions": {}}))
-    return {"since": "", "sessions": {}, **_load(SEEN)}
-
-
-def mark_seen(sid: str, ts: str) -> None:
-    seen()
-    with T.lock(C.DATA):
-        data = seen()
-        if T.ts_key(ts) > T.ts_key(data["sessions"].get(sid, "")):
-            data["sessions"][sid] = ts
-            T.write_atomic(SEEN, json.dumps(data, indent=1) + "\n")
-
-
 # --------------------------------------------------------------------------- the list
 
 
@@ -233,44 +237,40 @@ def place(cwd: str, worktrees) -> tuple[str, str]:
 
 def shown_tasks(sessions=()) -> list[list[str]]:
     """[project, task] of the tasks in the list, and [project, ""] so that a project without such a task is also there"""
-    names, recent = T.shown({(s["project"], s["task"]) for s in sessions if s["pane"]})
+    names, recent = T.shown({(s["project"], s["task"]) for s in sessions if s["pane"] or s["needs"]})
     return sorted([*map(list, recent), *([n, ""] for n in names)])
 
 
 def listing() -> dict:
-    """Projects with their tasks, and the sessions that run or that have messages of the last 30 days."""
+    """Projects with their tasks, and the sessions that run, that stopped without a normal end, or that have messages of the last 30 days."""
     problem, live = "", []
     try:
         live = H.sessions()
     except H.Problem as e:
         problem = str(e)
-    terminals, old, read, worktrees = _load(TERMINALS), recent(), seen(), worktree_places()
+    terminals, old, worktrees = _load(TERMINALS), recent(), worktree_places()
     names, running = codex_titles(), {}
     for a in live:
         sid, linked = terminals.get(a["id"], {}).get(a["agent"], ("", ""))
         running[sid or a["id"]] = {**a, "session": sid, "linked": linked}
+    crashed = {} if problem else stopped(running)
     sessions = []
-    for key in {**running, **old}:
-        a = running.get(key)
+    for key in {**running, **old, **crashed}:
+        a, r = running.get(key), crashed.get(key)
         sid = a["session"] if a else key
-        tool, h = (old[sid][0], history(old[sid][1])) if sid in old else (a["agent"], {"cwd": "", "title": "", "start": "", "messages": []})
-        messages = h["messages"]
-        if not a and not messages:
+        tool, h = (old[sid][0], history(old[sid][1])) if sid in old else (a["agent"] if a else "", {"cwd": "", "title": "", "start": "", "messages": []})
+        if not a and not r and not h["messages"]:
             continue
-        last = messages[-1] if messages else {"role": "", "ts": ""}
-        status = a["status"] if a else "ended"
-        unread = (last["role"] == "agent" and T.ts_key(last["ts"]) > T.ts_key(read["since"])
-                  and T.ts_key(last["ts"]) > T.ts_key(read["sessions"].get(sid, "")))
-        project, task = place(h["cwd"] or (a or {}).get("cwd", ""), worktrees)
-        first = next((m["text"] for m in messages if m["role"] == "user"), "")
-        # The CoS tells the user what the agents did for it, so their answers to the CoS need nothing from the user.
-        for_user = project == T.COS or next((m["by"] for m in reversed(messages) if m["role"] == "user" and m["by"]), "USER") == "USER"
-        sessions.append({
-            "id": key, "pane": a["id"] if a else "", "session": sid if sid in old else "", "agent": AGENTS.get(tool, tool),
-            "status": status, "project": project, "task": task, "unread": unread,
-            "start": h["start"] or (a["linked"] or H.started(a["id"]) if a else ""),
-            "title": h["title"] or names.get(sid) or (a or {}).get("title", "") or T.one_line(first)[:80] or "New session",
-            "needs": bool(a) and (status == "blocked" or (unread and for_user and status != "working"))})
+        project, task = (r["project"], r["task"]) if r else place(h["cwd"] or (a or {}).get("cwd", ""), worktrees)
+        first = next((m["text"] for m in h["messages"] if m["role"] == "user"), "")
+        s = {"id": key, "pane": a["id"] if a else "", "session": sid if sid in old else "",
+             "agent": r["agent"] if r else AGENTS.get(tool, tool), "status": a["status"] if a else "ended", "project": project, "task": task,
+             "start": h["start"] or (r["at"] if r else a["linked"] or H.started(a["id"]) if a else ""),
+             "title": h["title"] or names.get(sid) or (a or {}).get("title", "") or T.one_line(first or (r or {}).get("work", ""))[:80] or "New session"}
+        s["needs"] = needs({**s, "session": sid}) if a else ("not started" if "work" in r else "stopped") if r else ""
+        s["managed"] = bool((r or a and tool in AGENTS) and task and project != T.COS)  # the page can end and replace it
+        s["note"] = f"No agent could get this work: {r['work']}\nThe reason: {r['reason']}" if r and "work" in r else ""
+        sessions.append(s)
     # The newest first. The ID keeps the order the same at each call when two times are equal.
     sessions.sort(key=lambda s: (T.ts_key(s["start"]), s["id"]), reverse=True)
     return {"sessions": sessions, "tasks": shown_tasks(sessions), "problem": problem}
@@ -306,12 +306,69 @@ def start(project: str, task: str, agent: str, message="", no_code=False, pane="
         f = C.DATA / f"message-{secrets.token_hex(6)}"
         T.write_atomic(f, message)
         command += ["--message-file", str(f)]
-    if pane and H.run(pane, shlex.join(command)):
-        return pane
-    pane = H.start(str(folder), task, project, near, shlex.join(command))
-    with T.lock(C.DATA):
-        T.write_atomic(OPENED, json.dumps([*opened()[-200:], pane]))
+    C.prepare()
+    record = {"at": T.now(), "message": message, "no_code": no_code}  # the time before the start, because the agent can be faster than this script
+    if not pane or not H.run(pane, shlex.join(command)):
+        pane = H.start(str(folder), task, project, near, shlex.join(command))
+        with T.lock(C.DATA):
+            T.write_atomic(OPENED, json.dumps([*opened()[-200:], pane]))
+    change(STARTS, lambda starts: {**starts, pane: record})
     return pane
+
+
+def change(path: Path, action) -> None:
+    C.prepare()
+    with T.lock(C.DATA):
+        old = _load(path)
+        new = action(old)
+        if new != old:
+            T.write_atomic(path, json.dumps(new, indent=1, ensure_ascii=False) + "\n")
+
+
+def not_started(s: dict) -> float:
+    """The seconds since `start` opened this agent, if it did not start its work yet, or 0. For example, it asks if the user trusts a folder.
+
+    With a first message, it must have received it. Without one, it waits for the user as intended as soon as it has a session.
+    """
+    record, tool = _load(STARTS).get(s["pane"]), next((k for k, v in AGENTS.items() if v == s.get("agent")), "")
+    if not record or not tool or (tool == "codex" and s.get("status") == "working"):  # Codex without trusted hooks has no known session
+        return 0
+    at = T.ts_key(record["at"])
+    waited = max(time.time() - at, 0.1)
+    sid, linked = _load(TERMINALS).get(s["pane"], {}).get(tool, ("", ""))
+    if T.ts_key(linked) < at:  # no session, or the one that was in this terminal before
+        return waited if record["message"] or tool == "claude" else 0
+    if not record["message"] or any(m["role"] == "user" and T.ts_key(m["ts"]) >= at for m in messages({**s, "session": sid})):
+        return 0
+    return waited
+
+
+def unreceived(s: dict) -> dict:
+    """The work that this row of the list did not give to an agent: {work, no_code, start}, or {}"""
+    if s["note"]:
+        return _load(STOPPED).get(s["id"], {})
+    r = _load(STARTS).get(s["pane"], {}) if not_started(s) else {}
+    return {"work": r["message"], "no_code": r.get("no_code")} if r else {}
+
+
+def not_given(project: str, task: str, work: str, reason: str, agent="", no_code=False, key="") -> None:
+    """Keep work that no agent could get in the list, so that the user can start it again or remove it."""
+    r = {"project": project, "task": task, "agent": "", "at": T.now(), "work": work, "reason": reason, "start": agent, "no_code": no_code}
+    change(STOPPED, lambda all_: {**all_, key or secrets.token_hex(4): r})
+
+
+def stopped(running) -> dict[str, dict]:
+    """The records of stopped.json that are not solved. One is solved when a new session of the task starts, or the same one runs again."""
+    out, tasks = {}, T.tasks()
+    for key, r in _load(STOPPED).items():
+        try:
+            records = T.load_sessions(tasks[r["project"], r["task"]])
+        except (KeyError, SystemExit):  # the task is gone, or its file is broken
+            records = {key: {"ended": r["project"] not in {p for p, _ in tasks}}}
+        newer = any(T.ts_key(x.get("start", "")) > T.ts_key(r["at"]) for x in records.values())
+        if key not in running and not newer and not records.get(key, {}).get("ended"):
+            out[key] = r
+    return out
 
 
 def works(sid: str) -> bool | None:

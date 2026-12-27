@@ -12,7 +12,7 @@ git clone https://github.com/houwang0331/agent-settings.git ~/repos/agent-settin
 3. `install.sh --move-history` moves the old session archive, `~/data/agent-audit`, to `~/data/agentic-code/session-history`. Close all agent sessions first.
 4. Codex runs a new or changed hook only after you trust it. Start Codex, open `/hooks`, and trust them. Do this again whenever `codex/hooks.json` changes.
 5. In Claude Code, `/hooks` shows the hooks and `/memory` shows the global instructions.
-6. Claude Code asks if you trust a folder that is new to it, and an agent in a new tab waits there. To answer once and not in each session, run `claude` in `~/data/agentic-code` and in each repository, answer yes, and leave with `/exit`. The answer for a repository covers its worktrees. A new project needs one answer in Claude Code and one in Codex.
+6. Claude Code asks if you trust the folder in which it starts, so a new project needs one answer in Claude Code and one in Codex. An agent in a new tab waits there until you answer. For the data folder, Claude Code does not ask: `install.sh` writes `~/data/agentic-code` into `permissions.additionalDirectories` in `~/.claude/settings.json`. `p task` gives Claude Code the project and the worktrees of the task with `--settings`, for this session only, and Claude Code does not ask about them either. One exception: it asks about a repository that has its own skills, commands or subagents in `.claude/`, because they can run commands. Run `claude` once in this repository in `~/repos`, answer yes, and leave with `/exit`; the answer also covers its worktrees. If the `command` in `config.local.toml` has its own `--settings`, `p task` uses `--add-dir`, and Claude Code asks about each folder that you do not trust yet. If the command is a wrapper that adds `--settings` itself, one of the two is ignored.
 
 Do not link `~/.codex/config.toml`: the Codex app rewrites it. Do not replace `~/.claude/skills` itself: the Claude app manages `~/.claude/skills/synced/`.
 
@@ -75,7 +75,7 @@ Talk to the CoS (chief of staff), the agent that manages all tasks. Run this in 
 p cos                                                 # open the CoS, or move the view to it
 ```
 
-It creates tasks, starts and replaces agents, reports their results, and moves your view to an agent when you ask. You can also do everything yourself:
+It discusses with you, creates tasks, sends your instructions, and starts and replaces agents. You read the answers of the agents in their own sessions: a red dot on the page shows each session that needs you, and `p status` shows the same in words. You can also do everything yourself:
 
 ```bash
 p project anki-make                                   # create a project in ~/projects/<half year>
