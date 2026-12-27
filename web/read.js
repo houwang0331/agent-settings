@@ -87,7 +87,7 @@ async function listen() {
       const r = await api(`/api/pages?v=${version}`);
       if (r.status === 403) {
         document.body.classList.add("open");
-        askForKey();
+        refused((await r.json()).error);
         return;
       }
       if (!r.ok) throw new Error("server error");

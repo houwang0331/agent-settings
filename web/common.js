@@ -17,8 +17,9 @@ if (location.hash.length > 1) {
 // A link to a page that is already open changes only the part after #, and the browser does not load the page again.
 addEventListener("hashchange", () => { if (saveKey(location.hash)) location.replace(location.pathname + location.search); });
 
+// The server refuses a request from another device without X-Page, because only this page can send it, and no other website.
 const api = (path, options = {}) =>
-  fetch(path, { ...options, headers: { "X-Card-Token": localStorage.getItem(KEY) || "" } });
+  fetch(path, { ...options, headers: { "X-Page": "1", "X-Card-Token": localStorage.getItem(KEY) || "" } });
 
 let sayTimer = 0;
 function say(text, ms = 0) {
@@ -38,13 +39,17 @@ function el(tag, attributes = {}, ...children) {
   return e;
 }
 
-function askForKey() {
+function refused(error) {
+  if (!["127.0.0.1", "localhost"].includes(location.hostname)) { // another device never uses the key
+    $("stage").replaceChildren(el("div", { className: "card" }, el("h1", {}, "The page refused this device"), el("p", {}, error)));
+    return;
+  }
   const input = el("input", { id: "key", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false });
   const use = () => { if (saveKey(input.value)) location.reload(); };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") use(); });
   $("stage").replaceChildren(el("div", { className: "card" },
     el("h1", {}, "This page has no valid key"),
-    el("p", {}, "On the computer, run: page.py open. On a phone, paste the full link or the key here."),
+    el("p", {}, "Run: page.py open. Or paste the full link or the key here."),
     el("label", { htmlFor: "key" }, "Link or key"), input,
     el("div", { className: "foot" }, el("button", { type: "button", onclick: use }, "Open the page"))));
 }

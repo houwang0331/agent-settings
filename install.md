@@ -25,6 +25,7 @@ Git ignores these two files in this repository, so an update never changes them:
 
 ```toml
 private_words = ["company name", "project name"]   # a push that contains one of these words is stopped
+tailscale_login = "you@example.com"                # optional: open the page on your phone, see below
 
 [claude]
 command = "company-wrapper claude"                 # used by `p task` and the page
@@ -39,6 +40,28 @@ Claude Code writes its own changes, for example from `/config`, into `~/.claude/
 python3 ~/repos/agent-settings/bin/settings.py changes
 python3 ~/repos/agent-settings/bin/settings.py share theme
 ```
+
+# Open the page on a phone
+
+This is optional and off by default. Without it, only this computer can open the page. It needs Tailscale on this computer and on the phone, with the same login.
+
+1. Run `tailscale whois $(tailscale ip -4)` to see your login. It is the name under "User".
+2. Add the login at the top of `config.local.toml`, before the first line in `[ ]`:
+
+   ```toml
+   tailscale_login = "you@example.com"
+   ```
+
+3. Write the names of this computer in Tailscale in `~/data/agentic-code/cards/hosts`, one per line: the short name, such as `my-computer`, and the full name, such as `my-computer.example.ts.net`.
+4. Run this once. It also works after a restart of the computer:
+
+   ```bash
+   tailscale serve --bg --http=80 8377
+   ```
+
+5. Open `http://my-computer/` on the phone. It needs no key.
+
+The address starts with `http`, but Tailscale encrypts the connection between the two devices. To stop, run `tailscale serve --http=80 off` and remove `tailscale_login`. `tailscale serve --tcp` does not work here, because it does not send the login. With this setting, every program and every user account on this computer can open the page without the key, so use it only on a computer that you do not share.
 
 # Before a push
 

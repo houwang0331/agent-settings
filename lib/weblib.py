@@ -3,7 +3,7 @@
 <data>/cards/
   server.json       port and process ID of the running server
   token             the key that the page sends with each request
-  hosts             optional: other host names that may open the page, one per line, e.g. for a phone on a private network
+  hosts             the names of this computer in Tailscale, one per line; used only with `tailscale_login` in the configuration
   pages/            Markdown files to read; see pagelib.py
   terminals.json    which session runs in which terminal; see sessionlib.py
   seen.json         which responses the user has read; see sessionlib.py
@@ -35,8 +35,17 @@ def token() -> str:
 
 
 def hosts() -> set[str]:
-    """The host names that the page may be opened with."""
-    return {"127.0.0.1", "localhost", *T.read(DATA / "hosts").lower().split()}
+    """The names that another device may open the page with."""
+    return set(T.read(DATA / "hosts").lower().split())
+
+
+def tailscale_login() -> str:
+    """The Tailscale login that may open the page from another device, or nothing: then only this computer can open it."""
+    try:
+        login = T.config().get("tailscale_login")
+    except ValueError:  # a mistake in the configuration never opens the page to other devices
+        return ""
+    return login.strip().lower() if isinstance(login, str) else ""
 
 
 def code_version() -> str:
