@@ -28,6 +28,7 @@ FOLDER = T.DATA / "watch"
 QUEUE = FOLDER / "queue.json"
 CLAIM = FOLDER / "cos.json"
 OTHER = {"claude": "codex", "codex": "claude"}
+COVERED = "The user may not have replied to your last answer. If it had an open question, ask it again at the end of your next answer."
 AGENTS_MD = """# cos
 
 This folder belongs to the CoS, the agent that manages all tasks. If this session did not start with a "Task context loaded" message, the
@@ -188,6 +189,14 @@ def ensure_watch() -> None:
 # --------------------------------------------------------------------------- giving work
 
 
+def send(s: dict, text: str) -> None:
+    """Send work to an idle agent. If it covers an answer without a reply, the agent repeats an open question of that answer."""
+    s = {**s, "session": S.session_id(s)}
+    if T.sender(text) != "USER" and S.needs(s) == "waits for your reply" and any(m["role"] == "agent" for m in S.messages(s)):
+        text += f"\n\n{COVERED}"
+    H.send(s["pane"], text)
+
+
 def give(s: dict, text: str, agreed: bool) -> str:
     """Send work to an agent that runs, or save it until the agent can take it. Returns what happened."""
     import manage as M
@@ -198,7 +207,7 @@ def give(s: dict, text: str, agreed: bool) -> str:
     sessions = S.listing()["sessions"]
     free = s["status"] in ("idle", "done") and not S.not_started(s) and not S.unfinished(s["pane"])
     if free and busy(sessions) < T.limit("max_agents") and not any(q["project"] == s["project"] and q["task"] == s["task"] for q in queue()):
-        H.send(s["pane"], text)
+        send(s, text)
         return f"Sent to {s['session'][:8] or s['pane']}"
     add(project=s["project"], task=s["task"], session=s["session"], message=text, agreed=agreed)
     return "Saved. It is sent when the agent is idle and fewer than " + f"{T.limit('max_agents')} agents work."

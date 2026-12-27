@@ -113,7 +113,7 @@ class Watch:
                 if target:
                     if target["status"] not in ("idle", "done") or S.not_started(target) or S.unfinished(target["pane"]) or (K.user_talks(target) and not work.get("agreed")):
                         continue
-                    H.send(target["pane"], work["message"])
+                    K.send(target, work["message"])
                     pane = target["pane"]
                 elif coder and not work.get("no_code"):
                     continue

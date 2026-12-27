@@ -8,6 +8,7 @@ import test_manage
 from test_tasks import REPO, SID, SID2
 
 COS = "99999999-2222-3333-4444-555555555555"
+COVERED = "\n\nThe user may not have replied to your last answer. If it had an open question, ask it again at the end of your next answer."
 
 
 def ago(minutes):
@@ -325,7 +326,7 @@ class TestCos(test_manage.ManageBase):
         (self.home / "local.toml").write_text("[limits]\nmax_agents = 1\n")
         self.env["AGENTIC_CONFIG"] = str(self.home / "local.toml")
         self.assertIn("Sent to 11111111", self.p("send", "demo", "one", "--message", "More"))
-        self.assertEqual(self.prompts("w1:p1"), ["[from CoS] More"])
+        self.assertEqual(self.prompts("w1:p1"), ["[from CoS] More" + COVERED])
         self.live(one="working")
         self.assertIn("Saved.", self.p("send", "demo", "one", "--message", "Second"))
         self.assertIn("this work waits", self.p("task", "demo", "two", "--goal", "G", "--tab", "Third"))
@@ -334,13 +335,55 @@ class TestCos(test_manage.ManageBase):
         self.assertEqual(len(self.prompts("w1:p1")), 1)
         self.live()
         self.watch()
-        self.assertEqual(self.prompts("w1:p1")[1:], ["[from CoS] Second"])
+        self.assertEqual(self.prompts("w1:p1")[1:], ["[from CoS] Second" + COVERED])
         self.watch()
         self.assertEqual([c for c in self.calls() if c[:2] == ["pane", "run"]], [], "the agent that just got work counts")
         self.state(started={})
         self.watch()
         self.assertIn("task demo two", next(c for c in self.calls() if c[:2] == ["pane", "run"])[3])
         self.assertNotIn("Work that waits", self.p("status"))
+
+    def fresh(self, *lines):
+        """The agent in w1:p1 has a new session with only these lines"""
+        self.link("w1:p1", SID2, "w1:p9", COS)
+        self.talk(SID2, *lines)
+
+    def test_a_message_that_covers_no_answer(self):
+        self.fresh((5, "user", "[from CoS] fix it"))  # stopped with Esc in its first turn
+        self.env["CLAUDE_CODE_SESSION_ID"] = COS
+        self.p("send", "demo", "one", "--message", "More")
+        self.assertEqual(self.prompts("w1:p1"), ["[from CoS] More"])
+
+    def test_text_of_the_user_has_no_reminder(self):
+        self.p("send", "demo", "one", "--message", "More")
+        self.assertEqual(self.prompts("w1:p1"), ["More"])
+
+    def test_a_message_that_waited_is_checked_when_it_is_sent(self):
+        self.env["CLAUDE_CODE_SESSION_ID"] = COS
+        self.fresh((5, "user", "[from CoS] fix it"))
+        self.live(one="working")
+        self.assertIn("Saved.", self.p("send", "demo", "one", "--message", "More"))
+        self.assertNotIn("replied", (self.data / "watch/queue.json").read_text())
+        self.talk(SID2, (1, "assistant", "Red or blue?"))
+        self.live()
+        self.watch()
+        self.assertEqual(self.prompts("w1:p1"), ["[from CoS] More" + COVERED])
+        self.assertEqual(self.prompts("w1:p9"), [])
+
+    def test_a_message_that_waited_without_an_answer(self):
+        self.env["CLAUDE_CODE_SESSION_ID"] = COS
+        self.fresh((5, "user", "[from CoS] fix it"))
+        self.live(one="working")
+        self.p("send", "demo", "one", "--message", "More")
+        self.live()
+        self.watch()
+        self.assertEqual(self.prompts("w1:p1"), ["[from CoS] More"])
+
+    def test_the_first_message_has_no_reminder(self):
+        self.env["CLAUDE_CODE_SESSION_ID"] = COS
+        self.p("task", "demo", "two", "--goal", "G", "--tab", "Go")
+        run = next(c for c in self.calls() if c[:2] == ["pane", "run"])[3]
+        self.assertEqual(open(run.split()[-1]).read(), "[from CoS] Go")
 
     def test_a_talk_of_the_user_is_not_disturbed(self):
         self.talk(SID, (5, "user", "let us talk"), (4, "assistant", "yes"))
