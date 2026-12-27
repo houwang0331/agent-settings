@@ -10,7 +10,7 @@ let chat = null; // {messages, left_out, version} of the open session
 let screen = null; // {screen, version} of the open terminal
 let openId = idInAddress();
 let view = ""; // "chat" or "terminal" if the user chose one, otherwise the page chooses
-let panel = ""; // "phone" or "start" while the page shows how to connect a phone or start a session
+let panel = ""; // "start" while the page shows how to start a session
 let request = new AbortController();
 let drawnChat = new Map(); // message -> its element, so that an open part or a selection stays when a message is added
 const drafts = new Map(); // the words typed for each session
@@ -371,41 +371,6 @@ async function startForm(project, task) {
   }
 }
 
-// ---------------------------------------------------------------- a phone
-
-async function connectPhone() {
-  go("");
-  panel = "phone";
-  const { hosts } = await (await api("/api/hosts")).json();
-  const names = hosts.filter((h) => /[a-z].*\./i.test(h)); // a phone knows the full name
-  if (!names.length) {
-    $("stage").replaceChildren(el("div", { className: "card" }, el("h1", {}, "Connect a phone"),
-      el("p", {}, "The page has no name yet that a phone can open. Write the Tailscale name of this computer in the file cards/hosts in the data folder.")));
-    return;
-  }
-  const address = `http://${names[0]}:${location.port}/`;
-  const qr = qrcode(0, "M");
-  qr.addData(`${address}#${localStorage.getItem(KEY)}`);
-  qr.make();
-  const n = qr.getModuleCount();
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  let d = "";
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
-  path.setAttribute("d", d);
-  svg.setAttribute("viewBox", `0 0 ${n} ${n}`);
-  svg.setAttribute("class", "qr");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "QR code with the address and the key of this page");
-  svg.append(path);
-  $("stage").replaceChildren(el("div", { className: "card" }, el("h1", {}, "Connect a phone"),
-    el("p", {}, "Scan this code with the camera of your phone. You do this once for each phone."), svg,
-    el("p", {}, `It opens ${address}`),
-    el("p", { className: "warn" }, "The code contains the key of this page. Anyone who scans it and can reach this computer can control your agents."),
-    el("p", {}, "If the phone cannot open it, check that Tailscale is on, and run this on the computer:"),
-    markdown(`\`\`\`bash\ntailscale serve --bg --tcp ${location.port} tcp://127.0.0.1:${location.port}\n\`\`\``).body));
-}
-
 // ---------------------------------------------------------------- changes from the server
 
 async function listen() {
@@ -419,10 +384,10 @@ async function listen() {
     if (s?.session) q.set("chat", s.session), q.set("chat_v", chat?.version || "");
     if (s?.pane && now === "terminal") q.set("pane", s.pane), q.set("screen_v", screen?.version || "");
     try {
-      const r = await fetch(`/api/watch?${q}`, { signal, headers: { "X-Card-Token": localStorage.getItem(KEY) || "" } });
+      const r = await api(`/api/watch?${q}`, { signal });
       if (r.status === 403) {
         document.body.classList.add("open");
-        askForKey();
+        refused((await r.json()).error);
         return;
       }
       if (!r.ok) throw new Error("server error");
@@ -465,7 +430,6 @@ $("wrap").onchange = () => { drawScreen(); $("screen").scrollTop = $("screen").s
 $("to-chat").onclick = () => choose("chat");
 $("to-terminal").onclick = () => choose("terminal");
 $("back").onclick = () => go("");
-$("phone").onclick = connectPhone;
 addEventListener("popstate", () => go(idInAddress(), true));
 document.addEventListener("visibilitychange", () => { const s = open(); if (s && !document.hidden) markRead(s); });
 

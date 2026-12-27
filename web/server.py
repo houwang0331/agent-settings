@@ -29,7 +29,7 @@ PORT = int(os.environ.get("PAGE_PORT", "8377"))
 HOLD = 20  # seconds that a request for changes stays open
 STATIC = {"/": ("app.html", "text/html"), "/files": ("read.html", "text/html"),
           **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "read.js", "vendor/markdown-it.min.js",
-                                                       "vendor/highlight.min.js", "vendor/qrcode.js")},
+                                                       "vendor/highlight.min.js")},
           **{f"/{n}": (n, "text/css") for n in ("page.css", "app.css", "read.css")}}
 PAGE_RULES = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -77,32 +77,49 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def local(self) -> bool:
-        """Refuses a request that a website sent here through its own domain name."""
-        port = self.server.server_address[1]
-        if self.headers.get("Host", "").lower() in {f"{h}:{port}" for h in C.hosts()}:
-            return True
-        self.send(403, {"error": "Use the address 127.0.0.1, or add this host name to cards/hosts in the data folder."})
-        return False
+    def allowed(self, data=True) -> bool:
+        """This computer needs the key. Another device needs the user's login, which `tailscale serve` adds to each request.
 
-    def allowed(self) -> bool:
-        if hmac.compare_digest(self.headers.get("X-Card-Token", "").encode(), C.token().encode()):
-            return True
-        self.send(403, {"error": "This page has no valid key. Run: page.py open"})
-        return False
+        data=False is for the files of the page itself, which have nothing private.
+        """
+        host, port = self.headers.get("Host", "").lower(), self.server.server_address[1]
+        if host not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            error = self.device_problem(host, data)
+        elif not data or hmac.compare_digest(self.headers.get("X-Card-Token", "").encode(), C.token().encode()):
+            error = ""
+        else:
+            error = "This page has no valid key. Run: page.py open"
+        if error:
+            self.send(403, {"error": error})
+        return not error
+
+    def device_problem(self, host: str, data: bool) -> str:
+        """Why a request with another host name than this computer's own is refused, or nothing."""
+        login = C.tailscale_login()
+        if not login:
+            return "Use the address 127.0.0.1."
+        if host.partition(":")[0] not in C.hosts():  # a website can point its own domain name to this computer
+            return "Add this host name to cards/hosts in the data folder."
+        if self.headers.get("Tailscale-User-Login", "").lower() != login:
+            return "This Tailscale login may not open the page."
+        # Tailscale also adds the login to a request that another website sends from the user's phone. A browser lets such a
+        # website send X-Page only after this server agrees, which it never does, and names the website in Origin.
+        origin = self.headers.get("Origin")
+        if data and (self.headers.get("X-Page") != "1" or (origin is not None and urlsplit(origin).netloc.lower() != host)):
+            return "Another website sent this request."
+        return ""
 
     def do_GET(self):
-        if not self.local():
-            return
         url = urlsplit(self.path)
         query = parse_qs(url.query, keep_blank_values=True)
         version = query.get("v", [""])[0]
         page = re.fullmatch(r"/p-[0-9a-f]{12}", url.path)
-        if url.path in STATIC or page:
+        static = page or url.path in STATIC
+        if not self.allowed(data=not static):
+            return
+        if static:
             name, kind = STATIC["/files" if page else url.path]
             self.send(200, (C.CODE / name).read_bytes(), kind, PAGE_RULES)
-        elif not self.allowed():
-            return
         elif url.path == "/api/ping":
             self.send(200, {"code": VERSION})
         elif url.path == "/api/pages":
@@ -120,8 +137,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(200, {"agents": S.agents()})
             except ValueError as e:
                 self.send(409, {"error": f"The configuration has an error: {e}"})
-        elif url.path == "/api/hosts":
-            self.send(200, {"hosts": sorted(C.hosts() - {"127.0.0.1", "localhost"})})
         else:
             self.send(404, {"error": "Not found"})
 
@@ -239,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
             return True
 
     def do_POST(self):
-        if not self.local() or not self.allowed():
+        if not self.allowed():
             return
         seen = re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/seen/(\d{1,20})", self.path)
         terminal = re.fullmatch(r"/api/terminals/([^/]+)/(message|type|keys)", self.path)
