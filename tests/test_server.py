@@ -1,12 +1,14 @@
 import json
 import os
+import subprocess
+import sys
 import time
 import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
 
-from test_tasks import SID, Base
+from test_tasks import REPO, SID, Base
 
 LOGIN = "you@example.com"
 
@@ -169,6 +171,18 @@ class TestServer(PageBase):
         self.assertEqual(self.run_script("bin/page.py", "open"), first)
         self.assertIn("Stopped", self.run_script("bin/page.py", "stop"))
         self.assertIn("not running", self.run_script("bin/page.py", "stop"))
+
+    def test_start_needs_no_name_lookup(self):
+        """The lookup can take 35 seconds, and page.py waits only 8 seconds for the server."""
+        code = ("import socket, sys\n"
+                "def lookup(*args): raise SystemExit('name lookup')\n"
+                "socket.getfqdn = socket.gethostbyaddr = lookup\n"
+                f"sys.path.insert(0, {str(REPO / 'web')!r})\n"
+                "import server\n"
+                "s = server.bind()\n"
+                "print(s.server_name, s.server_port == s.server_address[1] > 0)\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env, cwd=self.home)
+        self.assertEqual(r.stdout.strip(), "127.0.0.1 True", r.stderr)
 
 
 if __name__ == "__main__":
