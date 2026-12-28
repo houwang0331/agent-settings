@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PreToolUse hook: block file edits in a main clone under ~/repos, and in every worktree if the agent may not change code.
+"""PreToolUse hook: block file edits in a main clone under ~/repos, in every worktree if the agent may not change code, and in
+agent-settings and tool-settings if the session belongs to another project.
 
 The edit tools of both agents are checked fully. For shell commands it only sees common forms (`>`, `>>`, `tee`, `sed -i`,
 `perl -i`), also after `cd <folder>` and with a path in a variable of the same command. It misses other changes, such as cp or Python.
@@ -33,6 +34,13 @@ def no_code(path: str, cwd: str) -> bool:
     """True for a code file, if the session was started with `p task --no-code`"""
     p = (Path(cwd or "/") / Path(path).expanduser()).resolve()
     return bool(os.environ.get("AGENTIC_NO_CODE")) and any(d.resolve() in p.parents for d in (T.REPOS, T.WORKTREES))
+
+
+def repo_name(path: str, cwd: str) -> str:
+    """The repository of a file in a main clone or a worktree, or "" for another file"""
+    p = (Path(cwd or "/") / Path(path).expanduser()).resolve()
+    root = next((d.resolve() for d in (T.REPOS, T.WORKTREES) if d.resolve() in p.parents), None)
+    return p.relative_to(root).parts[0] if root else ""
 
 
 def deny(reason: str) -> int:
@@ -102,6 +110,9 @@ def main() -> int:
             if no_code(t, cwd):
                 return deny(f"{t} is code, and this session may not change code, because another agent of the task does. "
                             "Write your result to a file in the task's outputs/ folder. Do not change code in another way.")
+            reason = T.wrong_project(repo_name(t, cwd), *T.session_place(payload))
+            if reason:
+                return deny(f"{t} was not changed. {reason}")
             clone = main_clone(t, cwd)
             if clone:
                 return deny(f"{t} is in the main clone {clone}. The user's rule is to change code only "

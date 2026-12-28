@@ -45,6 +45,7 @@ PASTED = re.compile(r'<pasted_content id="([^"]*)">(.*?)</pasted_content id="\1"
 NOT_AGENTS = {"background", "limits"}  # parts of the configuration that are not an agent
 HALF_YEAR = re.compile(r"\d{4}H[12]\Z")
 COS = "cos"  # the name of the project and the task of the CoS
+OWN_PROJECT = ("agent-settings", "tool-settings")  # repositories that only the project with the same name may change
 
 
 # --------------------------------------------------------------------------- configuration
@@ -143,6 +144,32 @@ def locate(path) -> tuple[Path | None, Path | None]:
     if len(rest) >= 2 and rest[0] == "tasks" and (project / "tasks" / rest[1] / "TASK.md").is_file():
         return project, project / "tasks" / rest[1]
     return project, None
+
+
+def session_place(payload: dict) -> tuple[Path | None, Path | None]:
+    """(project folder, task folder) of the session that called a hook"""
+    # Claude's cwd can change during a session, so the folder where it started comes first.
+    for path in (os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd")):
+        project, task = locate(path) if path else (None, None)
+        if project:
+            return project, task
+    return None, None
+
+
+def wrong_project(repo: str, project: Path | None, task: Path | None) -> str:
+    """Why this project may not change the code of the repository, or "" if it may.
+
+    A session outside every project may. A task that already has a worktree of the repository may finish its work: bin/worktree.py
+    makes no new one for a wrong project, so that worktree is older than this check.
+    """
+    if repo not in OWN_PROJECT or not project or project.name == repo:
+        return ""
+    trees = [Path(x.strip()) for x in read(task / "worktrees.txt").splitlines() if x.strip()] if task else []
+    if any(t.parent.resolve() == (WORKTREES / repo).resolve() and t.is_dir() for t in trees):
+        return ""
+    return (f"Only a task of the project {repo} may change code in the repository {repo}, and this session belongs to the project "
+            f"{project.name}. Do not make the change in another way. Tell the user that the work needs a task in the project {repo}: "
+            f"p task {repo} <task>")
 
 
 def children(root: Path) -> list[Path]:

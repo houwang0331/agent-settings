@@ -5,6 +5,7 @@
 
 <repo> is a folder name in ~/repos or in one of its half-year folders, such as ~/repos/2026H2. In a task folder the worktree is ~/wt/<repo>/<project>-<task> and its path is
 saved in worktrees.txt. Elsewhere --slug is required and the worktree is ~/wt/<repo>/<slug>.
+For agent-settings and tool-settings, the task must be in the project with the same name.
 """
 import argparse
 import os
@@ -39,6 +40,9 @@ def main() -> None:
     if not (repo / ".git").is_dir():
         raise SystemExit(f"{repo} is not a main clone")
     project, task = T.locate(a.task or os.getcwd())
+    reason = T.wrong_project(a.repo, project, task)
+    if reason:
+        raise SystemExit(f"No worktree was created. {reason}")
     if not task and not a.slug:
         raise SystemExit("Not in a task folder, so --slug is required")
     slug = T.check_name("branch", a.slug or task.name)

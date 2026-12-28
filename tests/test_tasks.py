@@ -533,5 +533,70 @@ class TestHooks(Base):
         self.assertIn(str(wt), self.folders(self.run_script("bin/p", "task", "demo", "one", "--no-open")))
 
 
+class TestOwnProject(Base):
+    """Only the project agent-settings may change the repository agent-settings, and the same for tool-settings."""
+    place = HALF  # the folder in projects/ that holds the project agent-settings
+
+    def setUp(self):
+        super().setUp()
+        self.make_task()
+        (self.home / "projects" / self.place / "agent-settings").mkdir(parents=True)
+        for name in ("agent-settings", "tool-settings"):
+            repo = self.home / "repos" / name
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=self.env)
+        self.run_script("bin/p", "project", "agent-settings")
+        self.run_script("bin/p", "task", "agent-settings", "two", "--goal", "x", "--no-open")
+        self.own = self.home / "projects" / self.place / "agent-settings/tasks/two"
+        self.assertTrue((self.own / "TASK.md").is_file())
+
+    def test_worktree(self):
+        for name in ("agent-settings", "tool-settings"):
+            out = self.run_script("bin/worktree.py", name, cwd=self.task, ok=False)
+            self.assertIn(f"p task {name} <task>", out)
+            self.assertIn("project demo", out)
+        self.assertIn("p task agent-settings", self.run_script("bin/worktree.py", "agent-settings", "--slug", "x",
+                                                               cwd=self.task.parent.parent, ok=False))
+        self.assertFalse((self.home / "wt").exists())
+        self.assertFalse((self.task / "worktrees.txt").exists())
+        self.assertIn("Created", self.run_script("bin/worktree.py", "agent-settings", cwd=self.own))
+        self.assertIn("p task tool-settings", self.run_script("bin/worktree.py", "tool-settings", cwd=self.own, ok=False))
+        self.assertIn("Created", self.run_script("bin/worktree.py", "agent-settings", "--slug", "x"), "outside every project")
+
+    def test_guard(self):
+        tree = self.home / "wt/agent-settings/agent-settings-two"
+        tree.mkdir(parents=True)
+        f = str(tree / "a.txt")
+        for tool, inp in [("Edit", {"file_path": f}), ("NotebookEdit", {"notebook_path": f}), ("Bash", {"command": f"echo x > {f}"}),
+                          ("apply_patch", {"command": f"*** Begin Patch\n*** Update File: {f}\n"}),
+                          ("Write", {"file_path": str(self.home / "repos/agent-settings/a.txt")})]:
+            self.assertIn("p task agent-settings <task>", self.guard(tool, cwd=self.task, **inp), inp)
+        self.assertFalse(self.guard("Bash", cwd=self.task, command=f"cat {f} > /dev/null"))
+        self.assertFalse(self.guard("Edit", cwd=self.task, file_path=str(self.home / "wt/app/demo-one/a.txt")), "another repository")
+        self.assertFalse(self.guard("Edit", cwd=self.own, file_path=f))
+        self.assertIn("p task tool-settings", self.guard("Edit", cwd=self.own, file_path=str(self.home / "wt/tool-settings/x/a.txt")))
+        self.assertIn("in the main clone", self.guard("Edit", cwd=self.own, file_path=str(self.home / "repos/agent-settings/a.txt")))
+        self.assertFalse(self.guard("Edit", file_path=f), "outside every project")
+        self.env["CLAUDE_PROJECT_DIR"] = str(self.task)
+        self.assertIn("p task agent-settings", self.guard("Edit", cwd=tree, file_path=f), "the agent changed its folder")
+
+    def test_a_task_with_an_older_worktree_can_finish(self):
+        tree = self.home / "wt/agent-settings/demo-one"
+        tree.parent.mkdir(parents=True)
+        subprocess.run(["git", "-C", str(self.home / "repos/agent-settings"), "worktree", "add", "-q", str(tree)], check=True, env=self.env)
+        (self.task / "worktrees.txt").write_text(f"{tree}\n")
+        self.assertFalse(self.guard("Edit", cwd=self.task, file_path=str(tree / "a.txt")))
+        self.assertIn("already exists", self.run_script("bin/worktree.py", "agent-settings", cwd=self.task))
+        self.assertIn("in the main clone", self.guard("Edit", cwd=self.task, file_path=str(self.home / "repos/agent-settings/a.txt")))
+        self.assertIn("p task tool-settings", self.guard("Edit", cwd=self.task, file_path=str(self.home / "wt/tool-settings/x/a.txt")))
+        subprocess.run(["git", "-C", str(self.home / "repos/agent-settings"), "worktree", "remove", str(tree)], check=True)
+        self.assertIn("p task agent-settings", self.guard("Edit", cwd=self.task, file_path=str(tree / "a.txt")))
+
+
+class TestOwnProjectOutsideAHalfYear(TestOwnProject):
+    """The same with the project directly in projects/"""
+    place = ""
+
+
 if __name__ == "__main__":
     unittest.main()
