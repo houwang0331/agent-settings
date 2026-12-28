@@ -2,7 +2,7 @@
 
 The messages come from the session history, which the Stop hook saves after each turn. Nothing is stored twice.
 
-<data>/cards/
+<data>/web/
   terminals.json   terminal ID -> {tool: [session ID, time of the first link]}, written by the hooks of the agents
   starts.json      terminal ID -> {at, message, no_code}: agents that `start` opened and that did not start their work yet
   stopped.json     session ID -> {project, task, agent, at}: agents that stopped without a normal end. Work that no agent could get has

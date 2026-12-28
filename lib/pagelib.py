@@ -2,7 +2,7 @@
 
 The list has the files that agents wrote, and the records and outputs of every task.
 
-<data>/cards/pages/
+<data>/web/pages/
   index.json    one record per file, newest first; there is no copy, because the page shows the file itself
 """
 from __future__ import annotations

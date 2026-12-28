@@ -43,7 +43,7 @@ class ManageBase(test_sessions.PageBase):
         self.link("w1:p1", SID)
 
     def link(self, *pairs):
-        d = self.home / "data/agentic-code/cards"
+        d = self.home / "data/agentic-code/web"
         d.mkdir(parents=True, exist_ok=True)
         (d / "terminals.json").write_text(json.dumps({p: {"claude": [s, "2026-12-01T10:00:00Z"]} for p, s in zip(pairs[::2], pairs[1::2])}))
 
@@ -68,7 +68,7 @@ class TestManage(ManageBase):
         self.assertIn("11111111 | Claude Code | waits for your reply | context 90% (replace it) | not saved", out)
 
     def test_status_on_a_new_machine(self):
-        shutil.rmtree(self.home / "data/agentic-code/cards")
+        shutil.rmtree(self.home / "data/agentic-code/web")
         self.assertIn("one: Goal: Fix it", self.p("status"))
 
     def test_end_saves_first(self):
@@ -117,7 +117,7 @@ class TestManage(ManageBase):
 
     def crash(self, sid=SID, **record):
         self.agents()
-        f = self.home / "data/agentic-code/cards/stopped.json"
+        f = self.home / "data/agentic-code/web/stopped.json"
         f.write_text(json.dumps({sid: {"project": "demo", "task": "one", "agent": "Claude Code", "at": "2026-12-01T11:00:00Z", **record}}))
         return f
 
@@ -188,7 +188,7 @@ class TestManage(ManageBase):
     def test_an_agent_that_asks_about_trust(self):
         """It never got its first message, so the new agent gets it. Nothing presses Enter."""
         self.agents(("w1:p2", "claude", "blocked"))
-        (self.home / "data/agentic-code/cards/starts.json").write_text(json.dumps({"w1:p2": {"at": "2026-12-01T11:00:00Z", "message": "[from CoS] Fix it", "no_code": True}}))
+        (self.home / "data/agentic-code/web/starts.json").write_text(json.dumps({"w1:p2": {"at": "2026-12-01T11:00:00Z", "message": "[from CoS] Fix it", "no_code": True}}))
         (self.home / "trust").touch()
         self.p("replace", "w1:p2", "--stop")
         self.assertIn("--no-code --message-file", self.runs()[0])

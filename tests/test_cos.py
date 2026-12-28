@@ -86,7 +86,7 @@ class TestCos(test_manage.ManageBase):
         self.assertIn("in a Herdr terminal", self.p("cos", ok=False))
 
     def started(self, minutes, message=True, pane="w1:p2"):
-        (self.data / "cards/starts.json").write_text(json.dumps({pane: {"at": ago(minutes), "message": message}}))
+        (self.data / "web/starts.json").write_text(json.dumps({pane: {"at": ago(minutes), "message": message}}))
 
     def needs(self):
         """The words of each session that has a dot. The page and `p status` show the same."""
@@ -142,7 +142,7 @@ class TestCos(test_manage.ManageBase):
                 self.run_script("hooks/task_hook.py", "start", "task", "--tool", "claude", stdin=json.dumps({"session_id": new, "cwd": str(self.task)}))
                 self.assertEqual(self.needs(), {}, "a new session of the task started")
                 self.watch()
-                self.assertEqual((self.data / "cards/stopped.json").read_text().strip(), "{}")
+                self.assertEqual((self.data / "web/stopped.json").read_text().strip(), "{}")
         self.assertEqual(self.prompts("w1:p9"), [])
 
     def test_a_crash_in_the_first_turn(self):
@@ -214,23 +214,23 @@ class TestCos(test_manage.ManageBase):
         (self.data / "watch/queue.json").write_text("[]")
         self.watch()
         self.assertEqual(self.needs(), {})
-        self.assertEqual((self.data / "cards/starts.json").read_text().strip(), "{}")
+        self.assertEqual((self.data / "web/starts.json").read_text().strip(), "{}")
 
     def test_an_agent_that_started(self):
         self.started(2, pane="w1:p1")
-        self.cards(ago(1.5))
+        self.terminals(ago(1.5))
         self.assertEqual(self.needs(), {SID[:8]: "not started"}, "it has a session, but not its first message")
         self.talk(SID, (1, "user", "[from CoS] fix it"))
         self.assertEqual(self.needs(), {SID[:8]: "waits for your reply"})
         self.watch()
-        self.assertEqual((self.data / "cards/starts.json").read_text().strip(), "{}")
+        self.assertEqual((self.data / "web/starts.json").read_text().strip(), "{}")
 
     def test_the_earlier_session_of_the_terminal(self):
         """The new agent asks about trust. An automatic replacement or new work would answer the question."""
         self.talk(SID, (400, "user", "[from CoS] Build it"), (300, "assistant", "BUILT"))
         self.context(SID, 90)
         self.started(2, pane="w1:p1")
-        self.cards(ago(100))
+        self.terminals(ago(100))
         self.watch()
         self.assertEqual(self.prompts("w1:p1"), [])
         self.assertEqual(self.needs(), {SID[:8]: "not started"})
@@ -238,7 +238,7 @@ class TestCos(test_manage.ManageBase):
 
     def test_agents_without_a_first_message(self):
         self.started(5, message=False, pane="w1:p1")
-        self.cards(ago(4))
+        self.terminals(ago(4))
         self.assertEqual(self.needs(), {SID[:8]: "waits for your reply"}, "it has started")
         self.live("", "idle", ("w1:p2", "claude", "idle"))  # opened with `p task` or `claude` in a terminal, so there is no record
         self.assertEqual(self.needs(), {"w1:p2": "waits for your reply"})
@@ -250,11 +250,11 @@ class TestCos(test_manage.ManageBase):
     def test_start_is_recorded(self):
         self.env["CLAUDE_CODE_SESSION_ID"] = COS
         self.p("task", "demo", "one", "--tab", "Review it", "--no-code")
-        self.assertTrue(json.loads((self.data / "cards/starts.json").read_text())["w1:p2"]["message"])
+        self.assertTrue(json.loads((self.data / "web/starts.json").read_text())["w1:p2"]["message"])
 
-    def cards(self, linked):
+    def terminals(self, linked):
         """The time when the hook linked the session of demo/one to its terminal"""
-        (self.data / "cards/terminals.json").write_text(json.dumps(
+        (self.data / "web/terminals.json").write_text(json.dumps(
             {"w1:p1": {"claude": [SID, linked]}, "w1:p9": {"claude": [COS, ago(500)]}}))
 
     def test_only_one_cos(self):

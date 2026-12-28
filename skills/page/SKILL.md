@@ -12,4 +12,4 @@ The page already shows every reply, new Markdown files, and the Markdown files a
 
 Never move a question to the page. Ask it in the chat.
 
-If the sandbox blocks the command, ask for permission to run it outside the sandbox: it writes to `~/data/agentic-code/cards` and uses a local port.
+If the sandbox blocks the command, ask for permission to run it outside the sandbox: it writes to `~/data/agentic-code/web` and uses a local port.

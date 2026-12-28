@@ -52,7 +52,7 @@ This is optional and off by default. Without it, only this computer can open the
    tailscale_login = "you@example.com"
    ```
 
-3. Write the names of this computer in Tailscale in `~/data/agentic-code/cards/hosts`, one per line: the short name, such as `my-computer`, and the full name, such as `my-computer.example.ts.net`.
+3. Write the names of this computer in Tailscale in `~/data/agentic-code/web/hosts`, one per line: the short name, such as `my-computer`, and the full name, such as `my-computer.example.ts.net`.
 4. Run this once. It also works after a restart of the computer:
 
    ```bash
