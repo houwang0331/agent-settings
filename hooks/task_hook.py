@@ -96,15 +96,6 @@ def save_in_background(task: Path, *sessions: str) -> None:
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def find(payload: dict) -> tuple[Path | None, Path | None]:
-    # Claude's cwd can change during a session, so the folder where it started comes first.
-    for path in (os.environ.get("CLAUDE_PROJECT_DIR"), payload.get("cwd")):
-        project, task = T.locate(path) if path else (None, None)
-        if project:
-            return project, task
-    return None, None
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("action", choices=["start", "record"])
@@ -114,7 +105,7 @@ def main() -> int:
     context = ""
     try:
         payload = json.load(sys.stdin)
-        project, task = find(payload)
+        project, task = T.session_place(payload)
         sid = payload.get("session_id", "")
         if task and sid and a.part == "task":
             ended = payload.get("hook_event_name") == "SessionEnd"

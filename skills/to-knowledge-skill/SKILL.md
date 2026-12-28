@@ -23,7 +23,7 @@ python3 ~/repos/agent-settings/bin/task.py knowledge shared "<title that says wh
 TEXT
 ```
 
-   For a skill, use the `worktree` skill for the repository, then write `skills/<name>/SKILL.md` there. Do not commit it until the user asks. A new skill in `agent-settings` needs `install.sh` after it is merged.
+   For a skill, use the `worktree` skill for the repository, then write `skills/<name>/SKILL.md` there. Do not commit it until the user asks. `agent-settings` and `tool-settings` accept changes only from a task of the project with the same name. In another task, tell the user to open one there, and leave the candidate without a result. A new skill in `agent-settings` needs `install.sh` after it is merged.
 6. Record each result, so that it is not proposed again:
 
 ```bash

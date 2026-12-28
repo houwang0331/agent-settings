@@ -39,6 +39,7 @@ Lists show a project for 100 days and a task for 30 days after the last use. The
 3. After each turn, hooks save the session history and record the session in `sessions.json`.
 4. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the entries are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time. A session saves only its own messages. If two agents save the same session, the second one writes nothing.
 5. `guard_hook.py` blocks file edits in main clones under `~/repos`, and in worktrees too for a session with `--no-code`. It checks edit tools fully and only common forms of shell commands.
+6. Only a task of the project `agent-settings` may change the repository `agent-settings`, and the same is true for `tool-settings` (`tasklib.OWN_PROJECT`). `worktree.py` creates no worktree for a task of another project, so the agent stops before it does any work. `guard_hook.py` also blocks the edits, in the main clone and in every worktree. Both messages name the correct project. A task that already has a worktree of the repository in its `worktrees.txt` may finish its work there. A session outside every project is not blocked.
 
 ## Saving without the user
 
