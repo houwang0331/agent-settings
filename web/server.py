@@ -120,7 +120,7 @@ class Handler(BaseHTTPRequestHandler):
         if not login:
             return "Use the address 127.0.0.1."
         if host.partition(":")[0] not in C.hosts():  # a website can point its own domain name to this computer
-            return "Add this host name to cards/hosts in the data folder."
+            return "Add this host name to web/hosts in the data folder."
         if self.headers.get("Tailscale-User-Login", "").lower() != login:
             return "This Tailscale login may not open the page."
         # Tailscale also adds the login to a request that another website sends from the user's phone. A browser lets such a

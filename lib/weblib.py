@@ -1,12 +1,12 @@
 """The folder, the key and the host names of the local page, and the images that the user sends. Standard library only.
 
-<data>/cards/
+<data>/web/
   server.json       port and process ID of the running server
   token             the key that the page sends with each request
   hosts             the names of this computer in Tailscale, one per line; used only with `tailscale_login` in the configuration
   pages/            Markdown files to read; see pagelib.py
+  images/           images that the user sent to an agent, deleted after 1 day
   terminals.json    which session runs in which terminal; see sessionlib.py
-<data>/images/      images that the user sent to an agent, deleted after 1 day
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import tasklib as T
 
-DATA = T.DATA / "cards"
+DATA = T.DATA / "web"
 CODE = T.REPO / "web"
 
 
@@ -53,7 +53,7 @@ def tailscale_login() -> str:
 # --------------------------------------------------------------------------- images that the user sends to an agent
 
 
-IMAGES = T.DATA / "images"
+IMAGES = DATA / "images"
 IMAGE_NAME = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}\.(png|jpg)")
 IMAGE_KINDS = {"png": (b"\x89PNG\r\n\x1a\n", "image/png"), "jpg": (b"\xff\xd8\xff", "image/jpeg")}
 IMAGE_BYTES, IMAGE_SECONDS = 15_000_000, 24 * 3600

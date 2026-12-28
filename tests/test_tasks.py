@@ -437,9 +437,9 @@ class TestSave(Base):
         (d / f"{SID}.jsonl").write_text(json.dumps({"type": "user", "uuid": "u", "cwd": str(self.task), "timestamp": soon.isoformat(),
                                                     "message": {"content": "go"}}) + "\n")
         self.assertIn("its agent works now", self.cli("save"))
-        cards = self.home / "data/agentic-code/cards"
-        cards.mkdir()
-        (cards / "terminals.json").write_text(json.dumps({"w1:p1": {"claude": [SID, ""]}}))
+        web = self.home / "data/agentic-code/web"
+        web.mkdir()
+        (web / "terminals.json").write_text(json.dumps({"w1:p1": {"claude": [SID, ""]}}))
         herdr = self.home / "fake/herdr"
         herdr.write_text("""#!/bin/sh\necho '{"result": {"agents": []}}'\n""")
         herdr.chmod(0o755)

@@ -15,7 +15,7 @@ class PageBase(Base):
     def setUp(self):
         super().setUp()
         self.env.update(PAGE_PORT="0", PAGE_NO_OPEN="1")
-        self.data = self.home / "data/agentic-code/cards"
+        self.data = self.home / "data/agentic-code/web"
 
     def tearDown(self):
         self.run_script("bin/page.py", "stop")
@@ -121,7 +121,7 @@ class TestServer(PageBase):
 
     def test_images(self):
         self.start(f'tailscale_login = "{LOGIN}"')
-        folder, png, jpg = self.home / "data/agentic-code/images", b"\x89PNG\r\n\x1a\n1", b"\xff\xd8\xff2"
+        folder, png, jpg = self.home / "data/agentic-code/web/images", b"\x89PNG\r\n\x1a\n1", b"\xff\xd8\xff2"
         for data, kind, end in ((png, "image/png", ".png"), (jpg, "image/jpeg", ".jpg")):
             status, answer, _ = self.http("/api/images", data)
             saved = json.loads(answer)
@@ -135,7 +135,8 @@ class TestServer(PageBase):
         self.assertEqual(self.http("/api/images", png, **{"Content-Length": "15000001"})[0], 400)
         self.assertEqual(len(list(folder.iterdir())), 2)
         (folder / "notes.png").write_bytes(png)
-        for name in ("notes.png", "../cards/token", "..%2Fcards%2Ftoken", "20260101-000000-abcdef.png"):
+        self.assertTrue((folder / "../token").is_file(), "the key is one folder above the images")
+        for name in ("notes.png", "../token", "..%2Ftoken", "20260101-000000-abcdef.png"):
             self.assertEqual(self.http(f"/api/images/{name}")[0], 404)
         # the same checks as for all other requests
         shown = f"/api/images/{saved['name']}"
@@ -148,7 +149,7 @@ class TestServer(PageBase):
 
     def test_images_are_deleted_after_a_day(self):
         self.start()
-        folder, png = self.home / "data/agentic-code/images", b"\x89PNG\r\n\x1a\n1"
+        folder, png = self.home / "data/agentic-code/web/images", b"\x89PNG\r\n\x1a\n1"
         names = [json.loads(self.http("/api/images", png)[1])["name"] for _ in range(3)]
         (folder / "notes.png").write_bytes(png)
         for name, hours in ((names[0], 25), (names[1], 23), ("notes.png", 99)):
