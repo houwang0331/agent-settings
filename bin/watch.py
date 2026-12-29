@@ -5,7 +5,8 @@ Every few seconds it
   1. records which agents stopped without a normal end, for the red dot on the page and for `p status`,
   2. starts work that waits, if a place is free,
   3. replaces a session whose context is almost full, and continues in the other tool at a usage limit,
-  4. starts the CoS again if it stopped without a normal end.
+  4. starts the CoS again if it stopped without a normal end,
+  5. puts a task that the user removed from the page back in its list, if a session of it runs.
 It sends the CoS no answers of agents. Text that the user is typing is never touched.
 """
 import fcntl
@@ -186,6 +187,7 @@ class Watch:
         live = {s["pane"]: s for s in sessions}
         self.state["replacing"] = {p: t for p, t in self.state["replacing"].items() if time.time() - t < AGAIN}
         self.clean(listing["sessions"])
+        S.bring_back({(s["project"], s["task"]) for s in listing["sessions"] if s["pane"]}, now)
         self.gone(live)
         for s in sessions:
             self.step(self.check_context, s)

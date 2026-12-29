@@ -94,7 +94,7 @@ function fold(name, title, isOpen, ...children) {
 }
 
 /** Draws items under their project and task. The items are sorted, and a project or task has the place of its first item.
- *  `button` makes a button for a task. A closed project shows a dot if one of its links has a dot. */
+ *  `button` makes the buttons for a task. A closed project shows a dot if one of its links has a dot. */
 function drawTree(items, tasks, link, button = () => "") {
   const unique = (list) => [...new Set(list)].filter(Boolean);
   const part = (title, ...children) => fold(title, el("span", {}, title), true, ...children);

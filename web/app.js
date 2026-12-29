@@ -36,6 +36,36 @@ function link(s) {
     el("b", {}, s.needs ? dot("Needs you") : "", s.title), el("small", {}, [s.agent, stateOf(s)].filter(Boolean).join(" · ")));
 }
 
+/** The buttons of a task. "−" is there only if no session of the task runs or needs the user. "+" stays in the same place. */
+function taskButtons(project, task) {
+  const canRemove = !list.problem && !list.sessions.some((s) => (s.pane || s.needs) && s.project === project && s.task === task);
+  return el("span", { className: "actions" },
+    canRemove ? el("button", { type: "button", className: "start", title: "Remove from this list", ariaLabel: `Remove ${task} from this list`,
+      onclick: (e) => removeTask(project, task, e.currentTarget) }, "−") : "",
+    el("button", { type: "button", className: "start", title: "Start a session", ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
+}
+
+let removedAt = 0;
+/** Takes a task out of the list until a session of it starts. The server keeps this, so it is the same on each device. */
+async function removeTask(project, task, button) {
+  if (Date.now() - removedAt < 700) return; // the second tap of a double tap: the next task is now in this place
+  button.disabled = true;
+  let error = "The page server did not answer.";
+  try {
+    const r = await api("/api/tasks/remove", { method: "POST", body: JSON.stringify({ project, task }) });
+    const answer = await r.json();
+    error = answer.error || "";
+    if (answer.list) list = answer.list;
+  } catch { /* the error is already set */ }
+  removedAt = Date.now();
+  button.disabled = false;
+  drawList();
+  if (error) { // a phone shows only the list now, so the error is there
+    $("problem").textContent = error;
+    $("problem").hidden = false;
+  }
+}
+
 function drawList() {
   const running = list.sessions.filter((s) => s.pane || s.needs); // also agents that stopped; sorted by their start, the newest first
   const all = running.filter((s) => s.project !== COS);
@@ -43,8 +73,7 @@ function drawList() {
   $("cos").replaceChildren(row(`/?${COS}`, openId === COS || (boss && boss === open()), () => (boss ? go(COS) : startForm(COS, COS)),
     el("b", {}, boss?.needs ? dot("Needs you") : "", "CoS"),
     el("small", {}, boss ? `Manages your tasks · ${boss.agent} · ${stateOf(boss)}` : "Not running. Start it here.")));
-  drawTree(all, list.tasks.filter(([project]) => project !== COS), link, (project, task) => el("button", { type: "button", className: "start", title: "Start a session",
-    ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
+  drawTree(all, list.tasks.filter(([project]) => project !== COS), link, taskButtons);
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
   const needs = running.filter((s) => s.needs).length;
@@ -209,13 +238,16 @@ function drawChat(s) {
   } else if (atEnd) box.scrollTop = box.scrollHeight;
 }
 
-/** Asks once, and then ends or replaces the open session. */
+/** Ends the open session at once. Asks once before it replaces a session, and before it removes or starts work that no agent got. */
 function askManage(what) {
   const s = open();
+  if (what === "end" && !s.note) {
+    manage(s, what);
+    return;
+  }
   const works = s.status === "working" ? "The agent works now, and this stops its work. " : s.status === "blocked" ? "The agent waits at a question, and this cancels the question. " : "";
   const text = s.note ? { end: "Remove this work? No agent gets it.", replace: "Start an agent with this work?" }[what]
-    : works + { end: "End this session? Its state is saved in TASK.md first. It then leaves the list, and its history stays.",
-      replace: "Replace this session? Its state is saved in TASK.md first. A new session of the same agent then continues the task." }[what];
+    : `${works}Replace this session? Its state is saved in TASK.md first. A new session of the same agent then continues the task.`;
   $("notice").replaceChildren(text, el("br"),
     el("button", { type: "button", onclick: () => manage(s, what) }, what === "end" ? "End" : "Replace"),
     el("button", { type: "button", onclick: () => { $("notice").hidden = true; } }, "Cancel"));
@@ -225,6 +257,7 @@ function askManage(what) {
 async function manage(s, what) {
   $("notice").hidden = true;
   replaced = what === "replace" ? s.id : "";
+  $("end").disabled = $("replace").disabled = true; // a second tap does nothing
   try {
     const r = await api(`/api/sessions/${s.id}/${what}`, { method: "POST", body: "{}" });
     const answer = await r.json();
@@ -234,6 +267,8 @@ async function manage(s, what) {
     drawSession();
   } catch (e) {
     say(e.message, 8000);
+  } finally {
+    $("end").disabled = $("replace").disabled = false;
   }
 }
 
