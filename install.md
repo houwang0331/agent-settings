@@ -103,9 +103,11 @@ p ask "Why do we keep the audio files?"               # search all decisions, fi
 | `/task-rules` | `$task-rules` | Saves a rule for the task, the project, all projects, or only this machine |
 | `/to-knowledge-skill` | `$to-knowledge-skill` | Proposes what to save from `candidates.md` |
 | `/worktree` | `$worktree` | Creates the worktree for a code change |
-| `/page` | `$page` | Shows a Markdown file or a picture on the local web page |
+| `/page` | `$page` | Writes an HTML page for you to read, from a Markdown file or from a request |
 
-The local web page shows every session that runs in Herdr, with its chat and its terminal, and new Markdown files. It needs `herdr`; without it, the page shows only saved sessions. After an update from a version without the page, run `python3 ~/repos/agent-settings/session-history/save_sessions.py all --force` once, so that old sessions get their titles. Open the page the first time with `python3 ~/repos/agent-settings/bin/page.py open`, which gives the browser its key. `page.py show <file.md>` puts any Markdown file on the page.
+The local web page shows every session that runs in Herdr, with its chat and its terminal. It needs `herdr`; without it, the page shows only saved sessions. After an update from a version without the page, run `python3 ~/repos/agent-settings/session-history/save_sessions.py all --force` once, so that old sessions get their titles. Open the page the first time with `python3 ~/repos/agent-settings/bin/page.py open`, which gives the browser its key.
+
+The tab "Pages" shows the HTML pages that agents wrote for you, the newest first, with a search. They are in `~/data/agentic-code/web/pages`. Next to a page, you can ask a question about it or about a selected text, or ask for a change. The conversation is not saved. "Undo last change" brings back the version before the last change, and "Delete" removes the page permanently. Older versions listed Markdown files in `pages/index.json`; you can delete this file.
 
 The design is in `DESIGN.md`. Run the tests with:
 

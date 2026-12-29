@@ -1,5 +1,5 @@
 "use strict";
-// Shared by the pages: the key, requests, the list of projects and tasks, and Markdown.
+// Shared by the tabs: the key, requests, the list of projects and tasks, and Markdown.
 
 const $ = (id) => document.getElementById(id);
 const KEY = "card-token";
@@ -94,16 +94,16 @@ function fold(name, title, isOpen, ...children) {
 }
 
 /** Draws items under their project and task. The items are sorted, and a project or task has the place of its first item.
- *  `button` makes a button for a task. In a task, items with the highest "first" come before the others. A closed project shows a dot if one of its links has a dot. */
-function drawTree(name, items, tasks, link, button = () => "") {
+ *  `button` makes a button for a task. A closed project shows a dot if one of its links has a dot. */
+function drawTree(items, tasks, link, button = () => "") {
   const unique = (list) => [...new Set(list)].filter(Boolean);
-  const part = (title, ...children) => fold(name + title, el("span", {}, title), true, ...children);
+  const part = (title, ...children) => fold(title, el("span", {}, title), true, ...children);
   const fresh = el("div", {});
   for (const p of unique([...items.map((x) => x.project), ...tasks.map(([project]) => project)])) {
     const mine = items.filter((x) => x.project === p);
     const names = unique([...mine.map((x) => x.task), ...tasks.filter(([project]) => project === p).map(([, task]) => task)]);
     fresh.append(part(p, ...mine.filter((x) => !x.task).map(link),
-      ...names.flatMap((t) => [el("h3", {}, el("span", {}, t), button(p, t)), ...mine.filter((x) => x.task === t).sort((a, b) => (b.first || 0) - (a.first || 0)).map(link)])));
+      ...names.flatMap((t) => [el("h3", {}, el("span", {}, t), button(p, t)), ...mine.filter((x) => x.task === t).map(link)])));
   }
   const other = items.filter((x) => !x.project);
   if (other.length) fresh.append(part("Other", ...other.map(link)));

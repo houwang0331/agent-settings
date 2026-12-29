@@ -3,8 +3,7 @@
 
   page_hook.py --tool <tool>
 
-When a turn ends, new Markdown files are added to the page. For these files and for a long reply, the user sees one line with
-the address. The agent sees nothing, and no browser window opens.
+For a long reply, the user sees one line with its address on the page. The agent sees nothing, and no browser window opens.
 A hook must never break the session: errors go to hook-errors.log, and the exit code is 0.
 """
 import argparse
@@ -33,17 +32,8 @@ def message(payload: dict, tool: str) -> str:
         cos.ensure_watch()
         return ""
     reply = payload.get("last_assistant_message") or ""
-    cwd = payload.get("cwd") or os.getcwd()
-    home = os.environ.get("CLAUDE_PROJECT_DIR") or cwd  # Claude's cwd can change during a session
-    agent = "Claude Code" if tool == "claude" else "Codex"
-    transcript = Path(payload.get("transcript_path") or "/nonexistent").expanduser()
-    request, events = P.last_turn(transcript, tool) if transcript.is_file() else (None, [])
-    pages = [(f.name, P.add_file(f, home, agent)) for f in P.new_files(request, events, reply, cwd)]
-    if P.is_long(reply):
-        pages.append(("This reply", f"?{sid}"))
-    pages = [(name, pid) for name, pid in pages if pid]
     port = page.ensure_server()
-    return "\n".join(f"{name}: http://127.0.0.1:{port}/{pid}" for name, pid in pages)
+    return f"This reply: http://127.0.0.1:{port}/?{sid}" if P.is_long(reply) else ""
 
 
 def main() -> int:

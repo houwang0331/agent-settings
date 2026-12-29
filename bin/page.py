@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The local web page with the sessions and files of the agents.
+"""The local web page with the sessions of the agents, and with pages that they wrote for the user.
 
   page.py open                open the page in the browser
-  page.py show <file>...      add Markdown files or pictures to the page, and open the first one
+  page.py add <file.html>     check an HTML file, put its local pictures into it, save it as a new page, and open it
+          --replace <name>    change this page instead; "Undo" brings the old version back
   page.py stop                stop the server
 """
 import argparse
@@ -15,10 +16,12 @@ import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import weblib as C  # noqa: E402
 import pagelib as P  # noqa: E402
+import sessionlib as S  # noqa: E402
 import tasklib as T  # noqa: E402
 
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never send a local request to a proxy
@@ -71,31 +74,35 @@ def open_page(port: int, path="") -> str:
     return url
 
 
-def agent_name() -> str:
-    if os.environ.get("CLAUDECODE"):
-        return "Claude Code"
-    return "Codex" if any(k.startswith("CODEX_") for k in os.environ) else ""
+def add(source: Path, name: str) -> Path:
+    try:
+        if not name:
+            return P.add(source, " / ".join(filter(None, S.place(os.getcwd(), S.worktree_places()))))
+        path = P.find(name)
+        if not path:
+            raise SystemExit(f"There is no page {name}.")
+        P.replace(path, source)
+        return path
+    except (P.Refused, OSError, UnicodeDecodeError) as e:
+        raise SystemExit(f"Not saved: {e}")
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("open")
-    sub.add_parser("show").add_argument("files", nargs="+")
+    new = sub.add_parser("add")
+    new.add_argument("file", type=lambda f: Path(f).expanduser().resolve())
+    new.add_argument("--replace", default="", metavar="NAME")
     sub.add_parser("stop")
     a = ap.parse_args()
 
     if a.cmd == "open":
         print(open_page(ensure_server()))
-    elif a.cmd == "show":
-        files = [Path(f).expanduser().resolve() for f in a.files]
-        for f in files:
-            if not P.can_show(f) or not f.is_file():
-                raise SystemExit(f"{f} is not a Markdown file or a picture")
-        port = ensure_server()
-        ids = [P.add_file(f, os.getcwd(), agent_name(), again=True) for f in files]
-        open_page(port, ids[0])
-        print("\n".join(f"{f.name}: http://127.0.0.1:{port}/{pid}" for f, pid in zip(files, ids)))
+    elif a.cmd == "add":
+        C.prepare()
+        path = add(a.file, a.replace)
+        print(f"Saved: {path}\n{open_page(ensure_server(), f'pages/{quote(path.name)}')}")
     else:
         C.prepare()
         print("Stopped." if call("/api/quit", b"{}") is not None else "The server is not running.")

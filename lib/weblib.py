@@ -4,7 +4,7 @@
   server.json       port and process ID of the running server
   token             the key that the page sends with each request
   hosts             the names of this computer in Tailscale, one per line; used only with `tailscale_login` in the configuration
-  pages/            Markdown files to read; see pagelib.py
+  pages/            HTML pages to read; see pagelib.py
   images/           images that the user sent to an agent, deleted after 1 day
   terminals.json    which session runs in which terminal; see sessionlib.py
 """
@@ -24,7 +24,7 @@ CODE = T.REPO / "web"
 
 
 def prepare() -> None:
-    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "pages").mkdir(parents=True, exist_ok=True)
     os.chmod(DATA, 0o700)  # only the user may read the key
 
 
@@ -94,12 +94,7 @@ def delete_old_images() -> None:
 def code_version() -> str:
     """Changes when the server's code changes, so that a command can replace an old server."""
     h = hashlib.sha256()
-    for f in (CODE / "server.py", Path(__file__), Path(__file__).with_name("pagelib.py"),
-              Path(__file__).with_name("herdr.py"), Path(__file__).with_name("sessionlib.py"), Path(T.__file__)):
+    lib = Path(__file__).parent
+    for f in (CODE / "server.py", Path(T.__file__), *(lib / f"{n}.py" for n in ("weblib", "pagelib", "pagechat", "background", "herdr", "sessionlib"))):
         h.update(f.read_bytes())
     return h.hexdigest()[:16]
-
-
-def place(cwd: str) -> str:
-    project, task = T.locate(cwd)
-    return f"{project.name} / {task.name}" if task else project.name if project else Path(cwd).name

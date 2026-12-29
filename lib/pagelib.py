@@ -1,46 +1,41 @@
-"""Pages: Markdown files that the user reads in the browser. Standard library only.
-
-The list has the files that agents wrote, and the records and outputs of every task.
+"""Pages: HTML files that agents wrote for the user to read in the browser. Standard library only.
 
 <data>/web/pages/
-  index.json    one record per file, newest first; there is no copy, because the page shows the file itself
+  <date>-<time>-<title>.html   one page; the name has the time when it was made. An HTML file with another name is also a page
+  .before/<name>               the version before the last change, for "Undo"
+
+A page has no scripts and loads nothing. `check` refuses such a file, and web/pages.js shows every page in a frame that blocks both.
 """
 from __future__ import annotations
 
-import hashlib
-import json
+import base64
 import math
 import re
-import sys
+import time
 import unicodedata
 from datetime import datetime, timezone
+from functools import lru_cache
+from html import escape, unescape
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
 
 import weblib as C
-import sessionlib
 import tasklib as T
 
-sys.path.insert(0, str(T.REPO / "session-history"))
-import save_sessions as S  # noqa: E402
-
 PAGES = C.DATA / "pages"
-INDEX = PAGES / "index.json"
-PAGE_ID = re.compile(r"p-[0-9a-f]{12}\Z")
-KEEP = 100  # older records are removed; the files stay
-FILE_BYTES = 2_000_000
+BEFORE = PAGES / ".before"
+MADE = re.compile(r"(\d{8}-\d{6})-")  # the start of a name that `add` gave
+PAGE_BYTES = 30_000_000
 LONG_ROWS, LONG_CODE, COLUMNS = 40, 10, 100  # a long reply: rows in a terminal, or lines in one code block
-MARKDOWN = (".md", ".markdown")
 PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
             ".svg": "image/svg+xml"}
-PICTURE_BYTES = 30_000_000
-RECORDS = ("TASK.md", "RULES.md")  # these come first in a task
 CODE_BLOCK = re.compile(r"^\s*```[^\n]*\n(.*?)^\s*```", re.S | re.M)
-FILE_NAME = re.compile(r"(?:~|\.{1,2})?/?[^\s`'\"<>()\[\]{}|;:,*=，。；：（）“”、]+\.(?:md|markdown)\b", re.I)
+IMG = re.compile(r"""(<img\b[^>]*?\ssrc\s*=\s*)("[^"]*"|'[^']*'|[^\s>"']+)""", re.I)
 
 
-def can_show(path: Path) -> bool:
-    return path.suffix.lower() in (*MARKDOWN, *PICTURES)
+class Refused(ValueError):
+    """The page cannot be saved. The text says what to correct."""
 
 
 def rows(text: str) -> int:
@@ -54,182 +49,213 @@ def is_long(text: str) -> bool:
     return rows(text) >= LONG_ROWS or any(b.count("\n") >= LONG_CODE for b in CODE_BLOCK.findall(text))
 
 
-# --------------------------------------------------------------------------- storage
+# --------------------------------------------------------------------------- reading and checking HTML
 
 
-def load() -> list[dict]:
-    try:
-        return [r for r in json.loads(T.read(INDEX) or "[]") if r["source"] == "file"]  # older versions also saved replies
-    except ValueError:
-        return []
+class Reader(HTMLParser):
+    """Finds the title, the text, the task, and everything that does not work on a page."""
+    REFUSED = {"script", "iframe", "frame", "frameset", "object", "embed", "applet", "base", "link", "form"}
+    LOADS = {"src", "poster", "data", "background"}
+
+    def __init__(self, html: str):
+        super().__init__()
+        self.title, self.place, self.words, self.problems = "", "", [], []
+        self.has_head, self.inside, self.titles = False, "", 0
+        self.feed(html)
+        self.close()
+        self.title, self.text = T.one_line(self.title), T.one_line(" ".join(self.words))
+
+    def problem(self, text: str) -> None:
+        if text not in self.problems:
+            self.problems.append(text)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = {k: v or "" for k, v in attrs}
+        self.has_head |= tag == "head"
+        if tag in ("style", "title"):
+            self.inside = tag
+            self.titles += tag == "title"
+        if tag in self.REFUSED:
+            self.problem(f"<{tag}> is not allowed")
+        if tag == "meta":
+            if "http-equiv" in attrs:
+                self.problem("<meta http-equiv> is not allowed")
+            if attrs.get("name") == "page-place":
+                self.place = attrs.get("content", "")
+        for name, value in attrs.items():
+            value = value.strip()
+            if name.startswith("on"):
+                self.problem(f"The attribute {name} is a script")
+            elif name == "srcset":
+                self.problem("srcset is not allowed; use src")
+            elif name in self.LOADS or (name in ("href", "xlink:href") and tag in ("image", "use", "feimage")):
+                if not value.lower().startswith("data:") and not (value.startswith("#") and tag == "use"):
+                    self.problem(f"<{tag} {name}> loads {value[:80]!r}; a page can load nothing")
+            elif name in ("href", "xlink:href") and not re.match(r"#|https?://|mailto:", value, re.I):
+                self.problem(f"The link {value[:80]!r} does not work on a page; write a path as text")
+            elif name == "style":
+                self.css(value)
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.inside = ""
+
+    def handle_endtag(self, tag):
+        if tag == self.inside:
+            self.inside = ""
+
+    def handle_data(self, data):
+        if self.inside == "style":
+            self.css(data)
+        elif self.inside == "title" and self.titles == 1:  # a drawing (SVG) can have its own titles
+            self.title += data
+        else:
+            self.words.append(data)
+
+    def css(self, text: str) -> None:
+        if re.search(r"@import", text, re.I):
+            self.problem("@import in a style loads a file; a page can load nothing")
+        for address in re.findall(r"url\(\s*[\"']?([^)\"']*)", text, re.I):
+            if not re.match(r"data:|#", address.strip(), re.I):
+                self.problem(f"The style loads {address[:80]!r}; a page can load nothing")
 
 
-def save(records: list[dict]) -> None:
-    T.write_atomic(INDEX, json.dumps(records, ensure_ascii=False, indent=1) + "\n")
+def check(html: str) -> Reader:
+    """Refuse a page that would not work in the browser or that has a script."""
+    page = Reader(html)
+    if not page.title:
+        page.problem("The page has no <title>")
+    if not page.has_head:
+        page.problem("The page has no <head>")
+    if len(html.encode()) > PAGE_BYTES:
+        page.problem(f"The page has more than {PAGE_BYTES // 1_000_000} MB; use smaller pictures")
+    if page.problems:
+        raise Refused("; ".join(page.problems[:10]) + ".")
+    return page
 
 
-def put(page: dict) -> None:
-    """Add a page at the top of the list, or move it there."""
-    PAGES.mkdir(parents=True, exist_ok=True)
-    with T.lock(PAGES):
-        save(([page] + [r for r in load() if r["id"] != page["id"]])[:KEEP])
+def with_pictures(html: str, folder: Path) -> str:
+    """The page with the content of its local pictures in it. A relative path starts in `folder`."""
+    def put(m):
+        src = unescape(m[2].strip("\"'"))
+        if re.match(r"[a-z][a-z0-9+.-]+:", src, re.I) or not src:  # data: stays, and `check` refuses the others
+            return m[0]
+        path = folder / Path(unquote(src)).expanduser()  # an absolute path replaces the folder
+        kind = PICTURES.get(path.suffix.lower())
+        if not kind or not path.is_file():
+            raise Refused(f"There is no picture {path}.")
+        return f'{m[1]}"data:{kind};base64,{base64.b64encode(path.read_bytes()).decode()}"'
+    return IMG.sub(put, html)
 
 
-def make_id(*parts: str) -> str:
-    return "p-" + hashlib.sha256("\0".join(parts).encode()).hexdigest()[:12]
+# --------------------------------------------------------------------------- the folder
 
 
-def add_file(path: Path, cwd: str, agent: str, again=False) -> str:
-    """The page's ID, or an empty string if the file is unchanged since it was listed."""
-    pid = make_id("file", str(path))
-    old = next((r for r in load() if r["id"] == pid), None)
-    if old and not again and path.stat().st_mtime <= T.ts_key(old["at"]):
-        return ""
-    put({"id": pid, "source": "file", "title": path.name, "path": str(path), "place": C.place(cwd),
-         "agent": agent, "at": T.now(), "seen": ""})
-    return pid
-
-
-def stamp(page: dict) -> str:
-    """Changes when the text of the page changes. Empty if the file is gone."""
-    try:
-        return str(Path(page["path"]).stat().st_mtime_ns)
-    except OSError:
-        return ""
-
-
-def task_files() -> list[dict]:
-    """The records of every task, and the Markdown files and pictures in its outputs/ folder. They need no entry in the index."""
-    out = []
-    folders = T.tasks()
-    for key in T.shown()[1]:
-        task = folders[key]
-        outputs = task / "outputs"
-        files = [task / n for n in RECORDS] + [f for f in outputs.rglob("*") if can_show(f.resolve())
-                                                      and not any(p.startswith(".") for p in f.relative_to(outputs).parts)]
-        out += [{"id": make_id("file", str(f.resolve())), "title": f.name, "path": str(f.resolve())} for f in files if f.is_file()]
-    return out
-
-
-def find(pid: str) -> dict | None:
-    return next((r for r in [*load(), *task_files()] if r["id"] == pid), None)
-
-
-def place_of(page: dict, worktrees) -> tuple[str, str]:
-    """(project, task) of the file, or of the session that wrote it if the file is outside all projects."""
-    project, task = sessionlib.place(page["path"], worktrees)
-    if not project:
-        name, _, other = page.get("place", "").partition(" / ")
-        if name in T.projects():
-            project, task = name, other
-    return project, task
-
-
-def view(page: dict, worktrees) -> dict:
-    s = stamp(page)
-    path = Path(page["path"])
-    project, task = place_of(page, worktrees)
-    base = T.tasks().get((project, task))
-    if base and base.resolve() in path.parents:
-        base = base.resolve()
-        folder = str(path.parent.relative_to(base)).strip(".")
-    else:
-        folder = str(path.parent).replace(str(T.HOME), "~", 1)
-    return {"id": page["id"], "title": page["title"], "path": page["path"], "project": project, "task": task, "folder": folder,
-            "at": datetime.fromtimestamp(int(s) / 1e9, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if s else "", "stamp": s,
-            "picture": path.suffix.lower() in PICTURES,
-            "first": RECORDS[::-1].index(page["title"]) + 1 if page["title"] in RECORDS and not folder else 0, "unread": bool(s) and "seen" in page and page["seen"] != s}
-
-
-def listing() -> dict:
-    """The files that exist, the last changed first."""
-    worktrees = sessionlib.worktree_places()
-    pages = {r["id"]: r for r in [*task_files(), *load()]}
-    files = [v for v in (view(p, worktrees) for p in pages.values()) if v["stamp"]]
-    files.sort(key=lambda v: (int(v["stamp"]), v["id"]), reverse=True)
-    return {"pages": files, "tasks": sessionlib.shown_tasks()}
-
-
-def text_of(page: dict) -> str | None:
-    try:
-        with open(page["path"], "rb") as f:
-            data = f.read(FILE_BYTES + 1)
-    except OSError:
+def find(name: str) -> Path | None:
+    """The file of a page, or None. A name never leads out of the folder."""
+    path = PAGES / name
+    if "/" in name or "\0" in name or name.startswith(".") or path.suffix.lower() != ".html" or path.is_symlink() or not path.is_file():
         return None
-    text = data[:FILE_BYTES].decode("utf-8", "replace")
-    return text + ("\n\n(The file is longer. The page stops here.)" if len(data) > FILE_BYTES else "")
+    return path
 
 
-def picture(page: dict, src: str) -> tuple[bytes, str] | None:
-    """(content, type) of the page itself, or of a picture that its Markdown names. None if there is no such picture."""
-    path = Path(page["path"])
-    if src:
-        path = path.parent / Path(unquote(src)).expanduser()  # an absolute path replaces the folder
+def made(path: Path) -> float:
+    """When the page was made: the time in its name, or the creation time of a file that `add` did not write."""
+    m = MADE.match(path.name)
     try:
-        kind = PICTURES.get(path.resolve().suffix.lower())  # after resolve, so that a link cannot give another type of file
-        if not kind or path.stat().st_size > PICTURE_BYTES:
-            return None
-        return path.read_bytes(), kind
-    except (OSError, RuntimeError, ValueError):
-        return None
+        if m:
+            return time.mktime(time.strptime(m[1], "%Y%m%d-%H%M%S"))
+    except (ValueError, OverflowError):  # digits that are not a time
+        pass
+    s = path.stat()
+    return getattr(s, "st_birthtime", s.st_mtime)
 
 
-def mark_seen(pid: str, value: str) -> None:
-    with T.lock(PAGES):
-        records = load()
-        for r in records:
-            if r["id"] == pid:
-                r["seen"] = value
-                save(records)
+@lru_cache(maxsize=500)
+def _read(path: Path, stamp: int) -> Reader:
+    """The stamp makes a new entry when the file changes."""
+    return Reader(path.read_text("utf-8", errors="replace"))
 
 
-# --------------------------------------------------------------------------- what an agent wrote in its last turn
+def view(path: Path) -> dict:
+    stamp = path.stat().st_mtime_ns
+    page, at = _read(path, stamp), made(path)
+    return {"name": path.name, "title": page.title or path.stem, "place": page.place, "stamp": str(stamp), "undo": (BEFORE / path.name).is_file(),
+            "at": datetime.fromtimestamp(at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
-def last_turn(transcript: Path, tool: str) -> tuple[dict | None, list[dict]]:
-    """(the user's last request, the events after it)"""
-    em = S.Emitter(tool, "")
-    text = transcript.read_text("utf-8", errors="replace")
-    (S.normalize_claude if tool == "claude" else S.normalize_codex)(em, text, set())
-    start = max((i for i, e in enumerate(em.events) if T.is_prompt(e)), default=-1)
-    return (em.events[start] if start >= 0 else None), em.events[start + 1:]
-
-
-def new_files(request: dict | None, events: list[dict], reply: str, cwd: str) -> list[Path]:
-    """Markdown files that the agent created, and changed files that its reply names.
-
-    Leaves out hidden folders such as ~/.claude, where agents keep their own notes.
-    """
-    created, touched = [], []
-    results = {e["call_id"]: e for e in events if e["kind"] == "tool_result"}
-    for e in events:
-        if e["kind"] != "tool_call":
-            continue
-        base, inp, result = e["cwd"] or cwd, e["input"], results.get(e["call_id"])
-        path = str(inp.get("file_path", ""))
-        if e["name"] == "Write" and result and not result["is_error"] and "created" in result["output"][:200]:
-            created.append((base, path))
-        patch = "\n".join(str(v) for v in inp.values() if isinstance(v, str)).replace("\\n", "\n")
-        created += [(base, m) for m in re.findall(r"^\*\*\* Add File: (.+?)\s*$", patch, re.M)]
-        touched += [(base, m) for m in [path, *FILE_NAME.findall(patch)] if m]
-
-    def full(base, name):
-        p = Path(name).expanduser()
-        return p if p.is_absolute() else Path(base) / p
-
-    since = T.ts_key(request["ts"]) if request else 0.0
-    known = [full(*t) for t in touched]
-    named = []
-    for name in dict.fromkeys(FILE_NAME.findall(reply)):
-        named.append(full(cwd, name))
-        named += [p for p in known if str(p).endswith("/" + name.lstrip("./"))]
-    out = []
-    for p in [full(*c) for c in created] + named:
+def listing(search="") -> list[dict]:
+    """The pages that contain every word of the search, the newest first. A change of a page does not move it."""
+    words, out = search.casefold().split(), []
+    for name in {f.name for f in PAGES.glob("*")}:
         try:
-            p = p.resolve()
-            if (p.suffix.lower() in MARKDOWN and p.is_file() and p.stat().st_mtime >= since
-                    and not any(part.startswith(".") for part in p.parts) and p not in out):
-                out.append(p)
-        except (OSError, RuntimeError):
+            path = find(name)
+            if path:
+                v = view(path)
+                text = f"{v['title']} {_read(path, int(v['stamp'])).text}".casefold() if words else ""
+                if all(w in text for w in words):
+                    out.append(v)
+        except OSError:  # deleted at this moment
             continue
-    return out
+    return sorted(out, key=lambda v: (v["at"], v["name"]), reverse=True)
+
+
+def prepared(source: Path, place: str) -> tuple[str, str]:
+    """(title, content) of a file for a page"""
+    html = with_pictures(source.read_text("utf-8"), source.parent)
+    page = check(html)
+    if not page.place:
+        html = re.sub(r"<head\b[^>]*>", lambda m: f'{m[0]}\n<meta name="page-place" content="{escape(place)}">', html, count=1, flags=re.I)
+    return page.title, html
+
+
+def add(source: Path, place: str) -> Path:
+    """Check a file and save it as a new page."""
+    title, html = prepared(source, place)
+    slug = re.sub(r"[\W_]+", "-", title.lower()).strip("-")[:60].strip("-") or "page"
+    with T.lock(PAGES):
+        name, n = f"{time.strftime('%Y%m%d-%H%M%S')}-{slug}", 1
+        path = PAGES / f"{name}.html"
+        while path.exists():
+            n += 1
+            path = PAGES / f"{name}-{n}.html"
+        T.write_atomic(path, html)
+    return path
+
+
+def change(path: Path, old: str, new: str) -> None:
+    """Replace the content `old`, and keep it for `undo`."""
+    check(new)
+    with T.lock(PAGES):
+        if read(path) != old:
+            raise Refused("The page changed in the meantime. Ask again.")
+        T.write_atomic(BEFORE / path.name, old)
+        path.write_text(new, "utf-8", newline="")  # not a new file, because then its creation time would be lost
+
+
+def replace(path: Path, source: Path) -> None:
+    """Change a page to the content of a file."""
+    old = read(path)
+    change(path, old, prepared(source, Reader(old).place)[1])
+
+
+def undo(path: Path) -> bool:
+    """Bring back the version before the last change."""
+    before = BEFORE / path.name
+    with T.lock(PAGES):
+        if not before.is_file():
+            return False
+        path.write_text(read(before), "utf-8", newline="")
+        before.unlink()
+    return True
+
+
+def delete(path: Path) -> None:
+    with T.lock(PAGES):
+        (BEFORE / path.name).unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+
+
+def read(path: Path) -> str:
+    """The text with its own line ends, so that a change does not touch other lines."""
+    return path.read_bytes().decode("utf-8", "replace")
