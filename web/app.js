@@ -73,7 +73,7 @@ function drawList() {
   $("cos").replaceChildren(row(`/?${COS}`, openId === COS || (boss && boss === open()), () => (boss ? go(COS) : startForm(COS, COS)),
     el("b", {}, boss?.needs ? dot("Needs you") : "", "CoS"),
     el("small", {}, boss ? `Manages your tasks · ${boss.agent} · ${stateOf(boss)}` : "Not running. Start it here.")));
-  drawTree("", all, list.tasks.filter(([project]) => project !== COS), link, taskButtons);
+  drawTree(all, list.tasks.filter(([project]) => project !== COS), link, taskButtons);
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
   const needs = running.filter((s) => s.needs).length;

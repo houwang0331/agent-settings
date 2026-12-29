@@ -241,12 +241,6 @@ def open_tasks(sessions) -> set[tuple[str, str]]:
     return {(s["project"], s["task"]) for s in sessions if s["pane"] or s["needs"]}
 
 
-def shown_tasks(sessions=()) -> list[list[str]]:
-    """[project, task] of the tasks in the list, and [project, ""] so that a project without such a task is also there"""
-    names, recent = T.shown(open_tasks(sessions))
-    return sorted([*map(list, recent), *([n, ""] for n in names)])
-
-
 def remove_task(project: str, task: str) -> None:
     """Take a task out of the list of the page until a session of it starts. Its files stay, and `p status` still shows it."""
     if project == T.COS or (project, task) not in T.tasks():
@@ -299,7 +293,7 @@ def listing() -> dict:
     # The newest first. The ID keeps the order the same at each call when two times are equal.
     sessions.sort(key=lambda s: (T.ts_key(s["start"]), s["id"]), reverse=True)
     removed = {tuple(k.split("/")) for k in _load(REMOVED)} - open_tasks(sessions)
-    tasks = [[p, t] for p, t in shown_tasks(sessions) if t and (p, t) not in removed]  # a project without a task is not in this list
+    tasks = sorted([p, t] for p, t in T.shown(open_tasks(sessions))[1] if (p, t) not in removed)
     return {"sessions": sessions, "tasks": tasks, "problem": problem}
 
 

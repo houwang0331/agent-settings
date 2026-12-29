@@ -18,28 +18,33 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import weblib as C  # noqa: E402
+import background as B  # noqa: E402
 import herdr as H  # noqa: E402
+import pagechat  # noqa: E402
 import pagelib as P  # noqa: E402
 import sessionlib as S  # noqa: E402
 import tasklib as T  # noqa: E402
 
 PORT = int(os.environ.get("PAGE_PORT", "8377"))
 HOLD = 20  # seconds that a request for changes stays open
-STATIC = {"/": ("app.html", "text/html"), "/files": ("read.html", "text/html"),
-          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "read.js", "vendor/markdown-it.min.js",
+STATIC = {"/": ("app.html", "text/html"), "/pages": ("pages.html", "text/html"),
+          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "pages.js", "vendor/markdown-it.min.js",
                                                        "vendor/highlight.min.js")},
-          **{f"/{n}": (n, "text/css") for n in ("page.css", "app.css", "read.css")}}
+          **{f"/{n}": (n, "text/css") for n in ("page.css", "app.css", "pages.css")}}
+PAGE_PATH = re.compile(r"/pages/[^/]+|/files|/p-[0-9a-f]{12}")  # one page; the last two are addresses of an older version
 PAGE_RULES = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+# The frame with a page takes over these rules, and a page has its own styles and pictures. pages.js gives the frame stricter rules.
+READ_RULES = PAGE_RULES.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'").replace("img-src 'self' blob:", "img-src data:")
 VERSION = C.code_version()
 
 
-def page_list() -> dict:
-    return with_version(P.listing())
+def page_list(search: str) -> dict:
+    return with_version({"pages": P.listing(search)})
 
 
 ACTIONS: dict[str, dict] = {}  # ID in the list -> {what, runs, error, pane}: sessions that the user ends or replaces on the page
@@ -135,23 +140,20 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         query = parse_qs(url.query, keep_blank_values=True)
         version = query.get("v", [""])[0]
-        page = re.fullmatch(r"/p-[0-9a-f]{12}", url.path)
+        page = PAGE_PATH.fullmatch(url.path)
         static = page or url.path in STATIC
         if not self.allowed(data=not static):
             return
         if static:
-            name, kind = STATIC["/files" if page else url.path]
-            self.send(200, (C.CODE / name).read_bytes(), kind, PAGE_RULES)
+            name, kind = STATIC["/pages" if page else url.path]
+            self.send(200, (C.CODE / name).read_bytes(), kind, READ_RULES if name == "pages.html" else PAGE_RULES)
         elif url.path == "/api/ping":
             self.send(200, {"code": VERSION})
         elif url.path == "/api/pages":
-            self.changes(page_list, version)
-        elif m := re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})", url.path):
-            self.page_text(m[1])
-        elif m := re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/picture", url.path):
-            page = P.find(m[1])
-            found = P.picture(page, query.get("src", [""])[0]) if page else None
-            self.send(200, *found) if found else self.send(404, {"error": "There is no such picture."})
+            self.changes(lambda: page_list(query.get("q", [""])[0]), version)
+        elif m := re.fullmatch(r"/api/pages/([^/]+)", url.path):
+            if path := self.page(m[1]):
+                self.send(200, {**P.view(path), "html": P.read(path)})
         elif url.path.startswith("/api/images/"):
             found = C.image(url.path.removeprefix("/api/images/"))
             self.send(200, *found) if found else self.send(404, {"error": "This image is deleted."})
@@ -250,16 +252,29 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=end_or_replace, args=(key, what)).start()
         self.send(200, {"list": session_list()})
 
-    def page_text(self, pid: str):
-        page = P.find(pid)
-        now = P.view(page, S.worktree_places()) if page else {}
-        text = "" if now.get("picture") and now["stamp"] else P.text_of(page) if page else None
-        if not page:
-            self.send(404, {"error": "This file is no longer in the list. The 100 newest files outside tasks are kept."})
-        elif text is None:
-            self.send(404, {"error": f"The file does not exist any more: {page['path']}"})
-        else:
-            self.send(200, {**now, "text": text})
+    def page(self, name: str):
+        """The file of this page. Sends an error if there is none."""
+        path = P.find(unquote(name))
+        if not path:
+            self.send(404, {"error": "This page does not exist."})
+        return path
+
+    def ask(self, path: Path):
+        """A question about a page. The browser sends the earlier part of the conversation, because nothing of it is saved."""
+        try:
+            body = self.body()
+            question, quote, history = body["question"], body.get("quote", ""), body.get("history", [])
+            texts = [question, quote, *(h[k] for h in history for k in ("question", "quote", "answer"))]
+            if not all(isinstance(t, str) for t in texts) or not question.strip():
+                raise ValueError("Bad request")
+        except (ValueError, KeyError, TypeError) as e:
+            self.send(400, {"error": str(e)})
+            return
+        try:
+            answer = pagechat.ask(path, question.strip(), quote.strip(), history, self.page_left)
+            self.send(200, answer)
+        except (B.Failed, P.Refused, OSError) as e:
+            self.send(409, {"error": f"No answer: {e}"})
 
     def changes(self, make, version: str):
         """Answer when the files differ from what the browser has, or after HOLD seconds."""
@@ -305,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.allowed():
             return
-        seen = re.fullmatch(r"/api/pages/(p-[0-9a-f]{12})/seen/(\d{1,20})", self.path)
+        page = re.fullmatch(r"/api/pages/([^/]+)/(ask|undo|delete)", self.path)
         terminal = re.fullmatch(r"/api/terminals/([^/]+)/(message|type|keys)", self.path)
         manage = re.fullmatch(r"/api/sessions/([\w:-]{4,60})/(end|replace)", self.path)
         if terminal:
@@ -318,9 +333,13 @@ class Handler(BaseHTTPRequestHandler):
             self.start_session()
         elif self.path == "/api/tasks/remove":
             self.remove_task()
-        elif seen:
-            P.mark_seen(seen[1], seen[2])
-            self.send(200, {})
+        elif page:
+            path = self.page(page[1])
+            if path and page[2] == "ask":
+                self.ask(path)
+            elif path:
+                (P.undo if page[2] == "undo" else P.delete)(path)
+                self.send(200, {})
         elif self.path == "/api/quit":
             self.send(200, {})
             threading.Thread(target=self.server.shutdown).start()

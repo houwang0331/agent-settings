@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pages</title>
+<link rel="stylesheet" href="/page.css">
+<link rel="stylesheet" href="/pages.css">
+</head>
+<body class="read">
+<aside id="side">
+  <div class="top"><a href="/">Sessions</a><strong>Pages</strong></div>
+  <input id="search" type="search" placeholder="Search" aria-label="Search pages" autocomplete="off">
+  <div id="list"></div>
+</aside>
+<main>
+  <div id="stage"></div>
+  <section id="page" hidden>
+    <div id="head">
+      <button id="back" type="button" aria-label="All pages">←</button>
+      <div><b id="title"></b><small id="about"></small></div>
+      <button id="undo" type="button">Undo last change</button>
+      <button id="delete" type="button">Delete</button>
+    </div>
+    <div id="notice" role="alert" hidden></div>
+    <div id="frame"></div>
+  </section>
+  <p id="status" role="status"></p>
+</main>
+<section id="ask" aria-label="Questions about this page" hidden>
+  <div class="bar"><b>Ask about this page</b><button id="new" type="button" hidden>New conversation</button></div>
+  <div id="answers" tabindex="0" aria-live="polite"></div>
+  <button id="about-text" type="button" hidden>Ask about this text</button>
+  <div id="quote" hidden><blockquote></blockquote><button type="button" aria-label="Remove the selected text">Remove</button></div>
+  <textarea id="question" rows="2" placeholder="Ask a question, or ask for a change of the page" aria-label="Question"></textarea>
+  <button id="send" type="button">Ask</button>
+</section>
+<script src="/vendor/markdown-it.min.js"></script>
+<script src="/vendor/highlight.min.js"></script>
+<script src="/common.js"></script>
+<script src="/pages.js"></script>
+</body>
+</html>
