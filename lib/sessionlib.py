@@ -299,7 +299,8 @@ def listing() -> dict:
     # The newest first. The ID keeps the order the same at each call when two times are equal.
     sessions.sort(key=lambda s: (T.ts_key(s["start"]), s["id"]), reverse=True)
     removed = {tuple(k.split("/")) for k in _load(REMOVED)} - open_tasks(sessions)
-    return {"sessions": sessions, "tasks": [t for t in shown_tasks(sessions) if tuple(t) not in removed], "problem": problem}
+    tasks = [[p, t] for p, t in shown_tasks(sessions) if t and (p, t) not in removed]  # a project without a task is not in this list
+    return {"sessions": sessions, "tasks": tasks, "problem": problem}
 
 
 # --------------------------------------------------------------------------- starting a session

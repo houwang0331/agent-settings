@@ -39,7 +39,7 @@ class TestRemove(ManageBase):
         self.agents()
         self.assertIn(ONE, self.tasks())
         code, answer = self.remove()
-        self.assertEqual((code, ONE in answer["list"]["tasks"], ["demo", ""] in answer["list"]["tasks"]), (200, False, True))
+        self.assertEqual((code, ONE in answer["list"]["tasks"]), (200, False))
         self.assertIn("  one:", self.p("status"))
         self.assertIn("  one:", self.p("status", "--all"))
         self.assertTrue((self.task / "TASK.md").is_file())
@@ -49,6 +49,20 @@ class TestRemove(ManageBase):
         self.run_script("bin/page.py", "stop")
         self.run_script("bin/page.py", "open")
         self.assertNotIn(ONE, self.tasks(), "a restart of the server keeps it")
+
+    def test_a_project_without_a_task_in_the_list(self):
+        self.run_script("bin/p", "task", "demo", "two", "--goal", "Go", "--no-open")
+        self.run_script("bin/p", "project", "empty")
+        self.agents()
+        self.assertEqual(self.tasks(), [ONE, ["demo", "two"]], "a new project without a task is not in the list")
+        self.remove()
+        self.assertIn("demo", [p for p, _ in self.tasks()], "it still has a task")
+        self.remove(task="two")
+        self.assertNotIn("demo", [p for p, _ in self.tasks()])
+        status = self.p("status")
+        self.assertTrue("demo:" in status and "empty:" in status)
+        self.hook("hooks/page_hook.py", "SessionStart")
+        self.assertIn(ONE, self.tasks())
 
     def test_a_task_with_an_open_session_stays(self):
         for status in ("idle", "working", "blocked"):
