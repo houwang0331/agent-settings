@@ -7,52 +7,67 @@
 <style>
 :root {
   color-scheme: light dark;
-  --page: light-dark(#ffffff, #1b1d1f);
-  --soft: light-dark(#f4f4f2, #27292c);
-  --line: light-dark(#d9d9d4, #3f4347);
-  --text: light-dark(#1d1e1f, #ececea);
-  --muted: light-dark(#5c6065, #a9adb3);
-  --accent: light-dark(#1f6f54, #6cc7a3);
+  --page: light-dark(#faf9f6, #191b1f);
+  --soft: light-dark(#f1efea, #25282d);
+  --line: light-dark(#e5e3de, #34373d);
+  --text: light-dark(#242424, #e2e2de);
+  --heading: light-dark(#171717, #f3f3f0);
+  --muted: light-dark(#626262, #adb2ba);
+  --accent: light-dark(#2456a6, #96bdf5);
+  --mark: light-dark(#fff0b8, #534721);
   --warn: light-dark(#8a5200, #e8b063);
+  --sans: system-ui, -apple-system, "PingFang SC", sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--text); font: 17px/1.65 system-ui, -apple-system, "PingFang SC", sans-serif; }
-main { max-width: 760px; margin: 0 auto; padding: 40px 24px 96px; overflow-wrap: anywhere; }
-h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.25; text-wrap: balance; }
-h2 { margin: 48px 0 12px; font-size: 22px; line-height: 1.3; }
-h3 { margin: 28px 0 8px; font-size: 18px; }
-p, ol, ul, blockquote, table, figure { margin: 0 0 16px; }
-li + li { margin-top: 6px; }
-a { color: var(--accent); }
-.lead { margin-bottom: 32px; color: var(--muted); }
-.note { margin: 0 0 16px; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--soft); }
+body { margin: 0; background: var(--page); color: var(--text); font: 20px/1.65 "Source Serif 4", Charter, Georgia, serif; }
+main { max-width: 908px; margin: 0 auto; padding: 64px 24px 128px; overflow-wrap: anywhere; }
+main > * { max-width: 660px; margin-inline: auto; }
+main > .wide { max-width: 860px; }
+body:lang(zh) { font-family: "PingFang SC", "Noto Sans SC", sans-serif; font-size: 19px; line-height: 1.8; }
+h1, h2, h3 { color: var(--heading); line-height: 1.3; text-wrap: balance; }
+h1 { margin-block: 0 20px; font-size: 36px; }
+h2 { margin-block: 2em 0.7em; font-size: 27px; }
+h3 { margin-block: 1.6em 0.5em; font-size: 22px; }
+p, ol, ul, blockquote, figure, pre, details, .note, .summary, .contents, .wide { margin-block: 0 1.2em; }
+li + li { margin-top: 0.4em; }
+a { color: var(--accent); text-underline-offset: 0.18em; }
+mark { background: var(--mark); color: inherit; }
+.summary { padding: 18px 22px; border: 1px solid var(--line); border-radius: 10px; background: light-dark(#eef3fb, #212b3a); }
+.summary > strong, .contents > strong { display: block; font-family: var(--sans); font-size: 17px; }
+.summary > :last-child, .note > :last-child { margin-bottom: 0; }
+.contents { font-size: 18px; }
+.contents ol { margin: 6px 0 0; padding-left: 26px; }
+.contents li + li { margin-top: 2px; }
+.note { padding: 12px 18px; border-left: 3px solid var(--accent); background: var(--soft); }
 .note.warn { border-color: var(--warn); }
-.note > :last-child { margin-bottom: 0; }
-.wide { margin: 0 0 16px; overflow-x: auto; }
+.wide { overflow-x: auto; }
 .wide > * { margin: 0; }
-table { border-collapse: collapse; font-size: 15px; line-height: 1.5; }
-th, td { min-width: 90px; padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
+table { width: 100%; border-collapse: collapse; font: 16px/1.5 var(--sans); }
+th, td { min-width: 90px; padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: normal; }
 th { border-bottom-width: 2px; }
-code { padding: 1px 5px; border-radius: 4px; background: var(--soft); font: 0.87em/1.5 ui-monospace, Menlo, monospace; }
-pre { margin: 0 0 16px; padding: 14px 16px; border-radius: 8px; background: var(--soft); overflow-x: auto; overflow-wrap: normal; }
-pre code { padding: 0; background: none; font-size: 14px; }
+code { display: inline-block; max-width: 100%; padding: 0 5px; border-radius: 4px; background: var(--soft); font: 0.82em/1.4 ui-monospace, Menlo, monospace; }
+pre { padding: 14px 16px; border-radius: 8px; background: var(--soft); overflow-x: auto; overflow-wrap: normal; }
+pre code { display: inline; padding: 0; background: none; font-size: 15px; }
 blockquote { padding-left: 16px; border-left: 3px solid var(--line); color: var(--muted); }
 img, svg { display: block; max-width: 100%; height: auto; }
-figcaption { margin-top: 6px; font-size: 14px; color: var(--muted); }
-details { margin: 0 0 16px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 8px; }
+svg { font-family: var(--sans); }
+figcaption { margin-top: 6px; font: 15px/1.5 var(--sans); color: var(--muted); }
+details { padding: 10px 16px; border: 1px solid var(--line); border-radius: 8px; }
 summary { cursor: pointer; font-weight: 600; }
 details[open] > summary { margin-bottom: 10px; }
-@media (max-width: 560px) { body { font-size: 16px; } main { padding: 24px 16px 64px; } h1 { font-size: 25px; } }
+@media (max-width: 600px) { body, body:lang(zh) { font-size: 18px; } main { padding: 32px 20px 80px; } h1 { font-size: 29px; } h2 { font-size: 24px; } h3 { font-size: 20px; } .summary { padding: 14px 16px; } }
 </style>
 </head>
 <body>
 <main>
 <h1>TITLE OF THE PAGE</h1>
-<p class="lead">One or two sentences: what this page answers, and the conclusion.</p>
+<div class="summary"><strong>Summary</strong><p>One to three sentences: what this page answers, and the conclusion.</p></div>
+<nav class="contents" aria-label="Contents"><strong>On this page</strong><ol><li><a href="#s1">Heading</a></li></ol></nav>
 
-<h2>Heading</h2>
-<p>Text with <code>code</code> and a <a href="https://example.com">link</a>.</p>
+<h2 id="s1">Heading</h2>
+<p>Text with <code>code</code>, a <a href="https://example.com">link</a> and <mark>a very important sentence</mark>.</p>
 <div class="note"><p>One important point.</p></div>
+<div class="note warn"><p><strong>Warning:</strong> Something that can go wrong.</p></div>
 <div class="wide"><table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody><tr><td>A</td><td>1</td></tr></tbody></table></div>
 <details><summary>Evidence</summary><p>Long details that not every reader needs.</p></details>
 </main>
