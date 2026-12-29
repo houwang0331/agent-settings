@@ -209,13 +209,16 @@ function drawChat(s) {
   } else if (atEnd) box.scrollTop = box.scrollHeight;
 }
 
-/** Asks once, and then ends or replaces the open session. */
+/** Ends the open session at once. Asks once before it replaces a session, and before it removes or starts work that no agent got. */
 function askManage(what) {
   const s = open();
+  if (what === "end" && !s.note) {
+    manage(s, what);
+    return;
+  }
   const works = s.status === "working" ? "The agent works now, and this stops its work. " : s.status === "blocked" ? "The agent waits at a question, and this cancels the question. " : "";
   const text = s.note ? { end: "Remove this work? No agent gets it.", replace: "Start an agent with this work?" }[what]
-    : works + { end: "End this session? Its state is saved in TASK.md first. It then leaves the list, and its history stays.",
-      replace: "Replace this session? Its state is saved in TASK.md first. A new session of the same agent then continues the task." }[what];
+    : `${works}Replace this session? Its state is saved in TASK.md first. A new session of the same agent then continues the task.`;
   $("notice").replaceChildren(text, el("br"),
     el("button", { type: "button", onclick: () => manage(s, what) }, what === "end" ? "End" : "Replace"),
     el("button", { type: "button", onclick: () => { $("notice").hidden = true; } }, "Cancel"));
@@ -225,6 +228,7 @@ function askManage(what) {
 async function manage(s, what) {
   $("notice").hidden = true;
   replaced = what === "replace" ? s.id : "";
+  $("end").disabled = $("replace").disabled = true; // a second tap does nothing
   try {
     const r = await api(`/api/sessions/${s.id}/${what}`, { method: "POST", body: "{}" });
     const answer = await r.json();
@@ -234,6 +238,8 @@ async function manage(s, what) {
     drawSession();
   } catch (e) {
     say(e.message, 8000);
+  } finally {
+    $("end").disabled = $("replace").disabled = false;
   }
 }
 
