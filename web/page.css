@@ -88,5 +88,6 @@ textarea { min-height: 64px; resize: vertical; }
 #list a small, #cos a small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
 .start { width: 32px; height: 28px; padding: 0; font-size: 18px; line-height: 1; color: var(--muted); }
 .start:hover { color: var(--accent); }
-@media (hover: none) { .start { width: 44px; height: 36px; } }
+.actions { display: flex; flex: none; gap: 10px; margin-left: 10px; }
+@media (hover: none) { .start { width: 44px; height: 36px; } .actions { gap: 16px; } }
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #ff5a5f; vertical-align: 1px; }

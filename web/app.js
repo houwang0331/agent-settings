@@ -36,6 +36,36 @@ function link(s) {
     el("b", {}, s.needs ? dot("Needs you") : "", s.title), el("small", {}, [s.agent, stateOf(s)].filter(Boolean).join(" · ")));
 }
 
+/** The buttons of a task. "−" is there only if no session of the task runs or needs the user. "+" stays in the same place. */
+function taskButtons(project, task) {
+  const canRemove = !list.problem && !list.sessions.some((s) => (s.pane || s.needs) && s.project === project && s.task === task);
+  return el("span", { className: "actions" },
+    canRemove ? el("button", { type: "button", className: "start", title: "Remove from this list", ariaLabel: `Remove ${task} from this list`,
+      onclick: (e) => removeTask(project, task, e.currentTarget) }, "−") : "",
+    el("button", { type: "button", className: "start", title: "Start a session", ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
+}
+
+let removedAt = 0;
+/** Takes a task out of the list until a session of it starts. The server keeps this, so it is the same on each device. */
+async function removeTask(project, task, button) {
+  if (Date.now() - removedAt < 700) return; // the second tap of a double tap: the next task is now in this place
+  button.disabled = true;
+  let error = "The page server did not answer.";
+  try {
+    const r = await api("/api/tasks/remove", { method: "POST", body: JSON.stringify({ project, task }) });
+    const answer = await r.json();
+    error = answer.error || "";
+    if (answer.list) list = answer.list;
+  } catch { /* the error is already set */ }
+  removedAt = Date.now();
+  button.disabled = false;
+  drawList();
+  if (error) { // a phone shows only the list now, so the error is there
+    $("problem").textContent = error;
+    $("problem").hidden = false;
+  }
+}
+
 function drawList() {
   const running = list.sessions.filter((s) => s.pane || s.needs); // also agents that stopped; sorted by their start, the newest first
   const all = running.filter((s) => s.project !== COS);
@@ -43,8 +73,7 @@ function drawList() {
   $("cos").replaceChildren(row(`/?${COS}`, openId === COS || (boss && boss === open()), () => (boss ? go(COS) : startForm(COS, COS)),
     el("b", {}, boss?.needs ? dot("Needs you") : "", "CoS"),
     el("small", {}, boss ? `Manages your tasks · ${boss.agent} · ${stateOf(boss)}` : "Not running. Start it here.")));
-  drawTree("", all, list.tasks.filter(([project]) => project !== COS), link, (project, task) => el("button", { type: "button", className: "start", title: "Start a session",
-    ariaLabel: `Start a session in ${task}`, onclick: () => startForm(project, task) }, "+"));
+  drawTree("", all, list.tasks.filter(([project]) => project !== COS), link, taskButtons);
   $("problem").hidden = !list.problem;
   $("problem").textContent = `The page cannot see the running sessions. ${list.problem}`;
   const needs = running.filter((s) => s.needs).length;

@@ -26,9 +26,13 @@ def message(payload: dict, tool: str) -> str:
     import sessionlib as S
     sid, pane = payload.get("session_id", ""), os.environ.get("HERDR_PANE_ID", "")
     # A session that an agent started for itself, such as `claude -p`, has the terminal ID of that agent.
-    if sid and H.TARGET.match(pane) and os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") != "0":
+    own = os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0"
+    if sid and H.TARGET.match(pane) and not own:
         S.link(pane, sid, tool)
     if payload.get("hook_event_name") == "SessionStart":
+        project, task = T.session_place(payload)
+        if task and not own:
+            S.bring_back([(project.name, task.name)], T.now())
         import cos
         cos.ensure_watch()
         return ""

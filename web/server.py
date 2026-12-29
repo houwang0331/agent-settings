@@ -225,6 +225,21 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, {"pane": pane, "list": session_list()})
         self.herdr(action)
 
+    def remove_task(self):
+        try:
+            body = self.body()
+            names = [body[k] for k in ("project", "task")]
+            if not all(isinstance(n, str) for n in names):
+                raise ValueError("Bad request")
+        except (ValueError, KeyError, TypeError) as e:
+            self.send(400, {"error": str(e)})
+            return
+
+        def action():
+            S.remove_task(*names)
+            self.send(200, {"list": session_list()})
+        self.herdr(action)
+
     def manage(self, key: str, what: str):
         s = next((s for s in session_list()["sessions"] if s["id"] == key and s["managed"]), None)
         with ACTIONS_LOCK:
@@ -301,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
             self.save_image()
         elif self.path == "/api/sessions":
             self.start_session()
+        elif self.path == "/api/tasks/remove":
+            self.remove_task()
         elif seen:
             P.mark_seen(seen[1], seen[2])
             self.send(200, {})
