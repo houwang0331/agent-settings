@@ -18,7 +18,10 @@ function drawList() {
 }
 
 function go(name, keep = false) {
-  if (name !== openName) newConversation();
+  if (name !== openName) {
+    newConversation();
+    openChat(false);
+  }
   openName = name;
   if (!keep) history.pushState(null, "", name ? `/pages/${encodeURIComponent(name)}` : "/pages");
   drawn = "";
@@ -52,7 +55,8 @@ function frame(html, title, y) {
 }
 
 function empty(text) {
-  $("page").hidden = $("ask").hidden = true;
+  $("page").hidden = true;
+  openChat(false);
   $("frame").replaceChildren();
   $("stage").replaceChildren(el("p", { className: "empty" }, text));
 }
@@ -83,7 +87,7 @@ async function show() {
   drawn = key;
   document.title = page.title;
   $("stage").replaceChildren();
-  $("page").hidden = $("ask").hidden = false;
+  $("page").hidden = false;
   if (!same) $("notice").hidden = true;
   $("title").textContent = page.title;
   $("about").textContent = [time(page.at), page.place].filter(Boolean).join(" · ");
@@ -120,7 +124,7 @@ $("delete").onclick = () => {
   $("notice").hidden = false;
 };
 
-// ---------------------------------------------------------------- questions about the page
+// ---------------------------------------------------------------- the chat about the page
 
 let talk = []; // {quote, question, answer} of this conversation; only here, and gone when the user leaves the page
 let quote = "";
@@ -128,13 +132,18 @@ let selected = "";
 let hidden = 0; // rounds without a selection
 let asking = null;
 
+/** The chat is below the page, and it is open only when the user wants it. */
+function openChat(open) {
+  $("chat").hidden = !open;
+  $("open-chat").hidden = open;
+}
+
 function newConversation() {
   asking?.abort(); // the server then does not change the page
   asking = null;
   talk = [];
   $("answers").replaceChildren();
   $("question").value = "";
-  $("new").hidden = true;
   $("send").disabled = false;
   setQuote("");
 }
@@ -168,8 +177,12 @@ setInterval(() => {
 
 $("about-text").onpointerdown = (e) => e.preventDefault(); // keep the selection
 $("about-text").onclick = () => {
+  const s = frameWindow().document.getSelection();
+  const from = s.rangeCount ? s.getRangeAt(0).startContainer : null;
+  openChat(true);
   setQuote(selected);
-  frameWindow()?.document.getSelection().removeAllRanges();
+  (from?.closest ? from : from?.parentElement)?.scrollIntoView({ block: "nearest" }); // the chat can cover this text
+  s.removeAllRanges();
   $("about-text").hidden = true;
   $("question").focus();
 };
@@ -187,7 +200,6 @@ async function ask() {
   $("question").value = "";
   setQuote("");
   $("send").disabled = true;
-  $("new").hidden = false;
   try {
     const a = await post("ask", { question, quote: about, history: talk }, { signal: mine.signal });
     if (asking !== mine) return;
@@ -208,8 +220,15 @@ async function ask() {
   $("send").disabled = false;
 }
 
+$("open-chat").onclick = () => {
+  openChat(true);
+  $("question").focus();
+};
+$("close").onclick = () => {
+  openChat(false); // the conversation stays until the user leaves the page
+  $("open-chat").focus();
+};
 $("send").onclick = ask;
-$("new").onclick = newConversation;
 $("question").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); ask(); } };
 
 // ---------------------------------------------------------------- news from the server

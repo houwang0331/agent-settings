@@ -215,6 +215,8 @@ class TestPages(PageBase):
             self.assertEqual((status, b"14 copies" in answer), (200, False))
             self.assertIn("script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'", headers["Content-Security-Policy"])
         self.assertNotIn("unsafe", self.http("/")[2]["Content-Security-Policy"])
+        page = self.http("/pages", token=False)[1].decode()
+        self.assertRegex(page, r'<section id="chat"[^>]* hidden>')  # the chat is closed until the user opens it
         script = self.http("/pages.js", token=False)[1].decode()
         self.assertIn('"allow-same-origin allow-popups allow-popups-to-escape-sandbox"', script)
         self.assertNotIn("allow-scripts\"", script)
