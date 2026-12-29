@@ -22,11 +22,14 @@ If the sandbox blocks the command, ask for permission to run it outside the sand
 ## Form
 
 1. Use the styles of the template. Add your own only when the content needs it, and use the color variables, so that the page works in light and dark mode.
-2. Choose the form that the content needs: a table for a comparison, a drawing in SVG for a process or a structure, `<details>` for long evidence. Use no decoration without information.
-3. A page has no scripts and loads nothing from another place: no `<script>`, no `<link>`, no fonts or pictures from a website, no `<form>`. A link to a website is allowed. Write the path of a local file as text in `<code>`.
-4. For a local picture, use `<img src="/full/path.png" alt="what it shows">`. The command puts the picture into the page.
-5. The page must be readable on a phone: give a wide table or drawing a `<div class="wide">` around it.
-6. In a text, write `<`, `>` and `&` as `&lt;`, `&gt;` and `&amp;`.
+2. Start with the summary box. If the page has four or more `<h2>` headings, put the contents list below it, with one link for each `<h2>`. Otherwise remove the list.
+3. Use `<mark>` for at most a few sentences, the most important ones. Start a `note warn` with the word "Warning" in the language of the page.
+4. For a page in another language, change `lang` in `<html>`, for example to `zh`, and translate "Summary" and "On this page".
+5. Choose the form that the content needs: a table for a comparison, a drawing in SVG for a process or a structure, `<details>` for long evidence. Use no decoration without information.
+6. A page has no scripts and loads nothing from another place: no `<script>`, no `<link>`, no fonts or pictures from a website, no `<form>`. A link to a website is allowed. Write the path of a local file as text in `<code>`.
+7. For a local picture, use `<img src="/full/path.png" alt="what it shows">`. The command puts the picture into the page.
+8. The page must be readable on a phone: give a wide table or drawing a `<div class="wide">` around it.
+9. In a text, write `<`, `>` and `&` as `&lt;`, `&gt;` and `&amp;`.
 
 ## Change a page
 
