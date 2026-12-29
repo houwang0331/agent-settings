@@ -7,6 +7,7 @@ The messages come from the session history, which the Stop hook saves after each
   starts.json      terminal ID -> {at, message, no_code}: agents that `start` opened and that did not start their work yet
   stopped.json     session ID -> {project, task, agent, at}: agents that stopped without a normal end. Work that no agent could get has
                    its own ID, and also `work`, `reason`, `no_code` and `start` (the name of the agent in config.toml)
+  removed.json     "project/task" -> time: tasks that the user removed from the list of the page, until a session of them starts
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ sys.path.insert(0, str(T.REPO / "session-history"))
 import save_sessions  # noqa: E402
 
 TERMINALS, OPENED = C.DATA / "terminals.json", C.DATA / "opened.json"
-STARTS, STOPPED = C.DATA / "starts.json", C.DATA / "stopped.json"
+STARTS, STOPPED, REMOVED = C.DATA / "starts.json", C.DATA / "stopped.json", C.DATA / "removed.json"
 SESSION_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}\Z")
 DAYS = 30
 MESSAGES = 100  # the newest messages of a session that the page shows
@@ -235,10 +236,34 @@ def place(cwd: str, worktrees) -> tuple[str, str]:
     return (project.name if project else ""), (task.name if task else "")
 
 
+def open_tasks(sessions) -> set[tuple[str, str]]:
+    """(project, task) of the sessions that run or need the user"""
+    return {(s["project"], s["task"]) for s in sessions if s["pane"] or s["needs"]}
+
+
 def shown_tasks(sessions=()) -> list[list[str]]:
     """[project, task] of the tasks in the list, and [project, ""] so that a project without such a task is also there"""
-    names, recent = T.shown({(s["project"], s["task"]) for s in sessions if s["pane"] or s["needs"]})
+    names, recent = T.shown(open_tasks(sessions))
     return sorted([*map(list, recent), *([n, ""] for n in names)])
+
+
+def remove_task(project: str, task: str) -> None:
+    """Take a task out of the list of the page until a session of it starts. Its files stay, and `p status` still shows it."""
+    if project == T.COS or (project, task) not in T.tasks():
+        raise H.Problem("This task does not exist.")
+    found = listing()
+    if found["problem"]:
+        raise H.Problem(f"Not removed: the page cannot see the running sessions. {found['problem']}")
+    if (project, task) in open_tasks(found["sessions"]):
+        raise H.Problem("Not removed: a session of this task runs or needs you.")
+    change(REMOVED, lambda removed: {**removed, f"{project}/{task}": T.now()})
+
+
+def bring_back(tasks, seen: str) -> None:
+    """These tasks, as (project, task), had a session at the time `seen`. One that the user removed later stays removed."""
+    names = {f"{p}/{t}" for p, t in tasks}
+    if names & _load(REMOVED).keys():
+        change(REMOVED, lambda removed: {k: at for k, at in removed.items() if k not in names or T.ts_key(at) > T.ts_key(seen)})
 
 
 def listing() -> dict:
@@ -273,7 +298,8 @@ def listing() -> dict:
         sessions.append(s)
     # The newest first. The ID keeps the order the same at each call when two times are equal.
     sessions.sort(key=lambda s: (T.ts_key(s["start"]), s["id"]), reverse=True)
-    return {"sessions": sessions, "tasks": shown_tasks(sessions), "problem": problem}
+    removed = {tuple(k.split("/")) for k in _load(REMOVED)} - open_tasks(sessions)
+    return {"sessions": sessions, "tasks": [t for t in shown_tasks(sessions) if tuple(t) not in removed], "problem": problem}
 
 
 # --------------------------------------------------------------------------- starting a session
