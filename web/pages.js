@@ -11,9 +11,30 @@ let polling = new AbortController();
 
 const address = (name) => `/api/pages/${encodeURIComponent(name)}`;
 
+let deleting = ""; // the page whose line asks if it should be deleted
+
+function line(p) {
+  const page = row(`/pages/${encodeURIComponent(p.name)}`, p.name === openName, () => go(p.name),
+    el("b", {}, p.title), el("small", {}, [time(p.at), p.place].filter(Boolean).join(" · ")));
+  const button = (text, label, action) => el("button", { type: "button", ariaLabel: label, onclick: action }, text);
+  const ask = (name) => { deleting = name; drawList(); $("list").querySelector(".sure button:last-child")?.focus(); };
+  if (p.name !== deleting) return el("div", { className: "line" }, page, button("Delete", `Delete ${p.title}`, () => ask(p.name)));
+  return el("div", { className: "line sure" }, page, el("p", { role: "alert" }, "Delete permanently?"),
+    button("Delete", `Delete ${p.title} permanently`, () => remove(p.name)), button("Cancel", "Cancel", () => ask("")));
+}
+
+async function remove(name) {
+  deleting = "";
+  const r = await api(`${address(name)}/delete`, { method: "POST", body: "{}" });
+  if (!r.ok) say((await r.json()).error, 5000);
+  pages = pages.filter((p) => p.name !== name);
+  if (openName === name) go("");
+  else drawList();
+  refresh();
+}
+
 function drawList() {
-  const fresh = pages.map((p) => row(`/pages/${encodeURIComponent(p.name)}`, p.name === openName, () => go(p.name),
-    el("b", {}, p.title), el("small", {}, [time(p.at), p.place].filter(Boolean).join(" · "))));
+  const fresh = pages.map(line);
   $("list").replaceChildren(...(fresh.length ? fresh : [el("p", { className: "none" }, $("search").value.trim() ? "No page contains these words." : "No pages yet.")]));
 }
 
@@ -88,7 +109,6 @@ async function show() {
   document.title = page.title;
   $("stage").replaceChildren();
   $("page").hidden = false;
-  if (!same) $("notice").hidden = true;
   $("title").textContent = page.title;
   $("about").textContent = [time(page.at), page.place].filter(Boolean).join(" · ");
   $("undo").hidden = !page.undo;
@@ -107,21 +127,6 @@ $("undo").onclick = async () => {
     await post("undo");
     refresh();
   } catch (e) { say(e.message, 5000); }
-};
-
-$("delete").onclick = () => {
-  const remove = async () => {
-    const name = openName;
-    try {
-      await post("delete");
-      pages = pages.filter((p) => p.name !== name);
-      if (openName === name) go("");
-      refresh();
-    } catch (e) { say(e.message, 5000); }
-  };
-  $("notice").replaceChildren("Delete this page permanently?", el("br"), el("button", { type: "button", onclick: remove }, "Delete"),
-    el("button", { type: "button", onclick: () => { $("notice").hidden = true; } }, "Cancel"));
-  $("notice").hidden = false;
 };
 
 // ---------------------------------------------------------------- the chat about the page
