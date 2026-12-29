@@ -19,22 +19,22 @@
     <div id="head">
       <button id="back" type="button" aria-label="All pages">←</button>
       <div><b id="title"></b><small id="about"></small></div>
-      <button id="undo" type="button">Undo last change</button>
+      <button id="undo" type="button">Undo<span> last change</span></button>
       <button id="delete" type="button">Delete</button>
+      <button id="open-chat" type="button">Chat</button>
     </div>
     <div id="notice" role="alert" hidden></div>
     <div id="frame"></div>
+    <button id="about-text" type="button" hidden>Chat about this text</button>
+  </section>
+  <section id="chat" aria-label="Chat about this page" hidden>
+    <div id="answers" tabindex="0" aria-live="polite"></div>
+    <div id="quote" hidden><blockquote></blockquote><button type="button" aria-label="Remove the selected text">Remove</button></div>
+    <textarea id="question" rows="2" placeholder="Ask a question, or ask for a change of the page" aria-label="Message"></textarea>
+    <div class="buttons"><button id="send" type="button">Send</button><button id="close" type="button">Close</button></div>
   </section>
   <p id="status" role="status"></p>
 </main>
-<section id="ask" aria-label="Questions about this page" hidden>
-  <div class="bar"><b>Ask about this page</b><button id="new" type="button" hidden>New conversation</button></div>
-  <div id="answers" tabindex="0" aria-live="polite"></div>
-  <button id="about-text" type="button" hidden>Ask about this text</button>
-  <div id="quote" hidden><blockquote></blockquote><button type="button" aria-label="Remove the selected text">Remove</button></div>
-  <textarea id="question" rows="2" placeholder="Ask a question, or ask for a change of the page" aria-label="Question"></textarea>
-  <button id="send" type="button">Ask</button>
-</section>
 <script src="/vendor/markdown-it.min.js"></script>
 <script src="/vendor/highlight.min.js"></script>
 <script src="/common.js"></script>

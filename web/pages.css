@@ -1,6 +1,5 @@
 /* The tab with pages. Colors and the text of answers are in page.css. The page fills the window, and only its parts scroll. */
 .read { display: grid; grid-template-columns: 310px minmax(0, 1fr); height: 100dvh; min-height: 0; overflow: hidden; }
-.read:has(#ask:not([hidden])) { grid-template-columns: 310px minmax(0, 1fr) 360px; }
 .read button { padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 
 #side { overflow-y: auto; border-right: 1px solid var(--line); padding: 0 8px 24px; }
@@ -25,37 +24,34 @@
 .read #status { min-height: 0; margin: 0 auto; }
 .read #status:not(:empty) { margin: 6px auto; }
 
-#ask { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; border-left: 1px solid var(--line); }
-#ask .bar { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
-#answers { flex: 1; min-height: 0; overflow-y: auto; font-size: 15px; }
+#chat { flex: none; display: flex; flex-direction: column; gap: 8px; max-height: 45dvh; padding: 12px 16px; border-top: 1px solid var(--line); }
+#chat > * { width: 100%; max-width: 820px; margin-inline: auto; }
+#answers:empty { display: none; }
+#answers { min-height: 0; overflow-y: auto; font-size: 15px; }
 #answers .mine { margin: 0 0 10px 24px; padding: 8px 12px; border-radius: 12px; background: var(--accent-soft); overflow-wrap: anywhere; }
 #answers .mine p { margin: 0; white-space: pre-wrap; }
 #answers .answer { margin-bottom: 16px; }
-#ask blockquote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 6px; padding-left: 10px;
+#chat blockquote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0 0 6px; padding-left: 10px;
   border-left: 3px solid var(--accent); font-size: 14px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
-#ask .answer blockquote { display: block; }
+#chat .answer blockquote { display: block; }
 .wait { margin: 0 0 16px; color: var(--muted); }
 .problem { color: var(--warn); overflow-wrap: anywhere; }
 #quote { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
-#send { align-self: flex-start; }
-#ask #send, #ask #about-text { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.buttons { display: flex; gap: 10px; }
+.read #send, .read #about-text { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 #about-text { position: fixed; z-index: 1; box-shadow: 0 2px 10px #0003; }
 
-@media (max-width: 1100px) {
-  .read:has(#ask:not([hidden])) { grid-template-columns: 250px minmax(0, 1fr) 300px; }
-}
-
-/* On a narrow screen, the list and the page are two screens, and the questions are below the page. */
+/* On a narrow screen, the list and the page are two screens. */
 @media (max-width: 860px) {
-  .read, .read:has(#ask:not([hidden])) { display: flex; flex-direction: column; }
+  .read { display: flex; flex-direction: column; }
   #side { height: 100%; border: 0; }
-  .open #side, .read:not(.open) main, .read:not(.open) #ask { display: none; }
+  .open #side, .read:not(.open) main { display: none; }
   .read main { flex: 1; }
   #back { display: block; }
   #head { padding: 8px 10px; }
-  #ask { flex: none; max-height: 45dvh; gap: 6px; padding: 8px 10px; border: 0; border-top: 1px solid var(--line); }
-  #ask .bar:not(:has(#new:not([hidden]))), #answers:empty { display: none; }
+  #undo span { display: none; }
+  #chat { gap: 6px; padding: 8px 10px; }
   #question { min-height: 48px; height: 48px; }
 }
-/* The menu of a phone covers the text next to a selection, so the button is above the question field. */
-@media (hover: none) { #about-text { position: static; align-self: flex-start; box-shadow: none; } }
+/* The menu of a phone covers the text next to a selection, so the button is below the page. */
+@media (hover: none) { #about-text { position: static; align-self: flex-start; margin: 8px 10px; box-shadow: none; } }

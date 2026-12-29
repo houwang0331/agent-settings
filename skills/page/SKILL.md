@@ -30,6 +30,6 @@ If the sandbox blocks the command, ask for permission to run it outside the sand
 
 ## Change a page
 
-The user can ask for changes next to the page. If the user asks you, edit a copy of `~/data/agentic-code/web/pages/<name>` and run `page.py add <file.html> --replace <name>`. "Undo last change" on the page brings the old version back.
+The user can ask for changes in the chat below the page. If the user asks you, edit a copy of `~/data/agentic-code/web/pages/<name>` and run `page.py add <file.html> --replace <name>`. "Undo last change" on the page brings the old version back.
 
 Never move a question to a page. Ask it in the chat.
