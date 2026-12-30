@@ -7,14 +7,22 @@ git clone https://github.com/houwang0331/agent-settings.git ~/repos/agent-settin
 ~/repos/agent-settings/install.sh
 ```
 
-1. `install.sh` creates links from the agents' folders to this repository, so an edit here takes effect after `git pull`. It writes `~/.claude/settings.json` as a normal file. Run it again after every `git pull`. It renames a file that is in the way to `<name>.bak-<time>`.
-2. `install.sh --check` changes nothing and reports problems.
+1. `install.sh` creates links from the agents' folders to this repository, so an edit here takes effect after `git pull`. It writes `~/.claude/settings.json` as a normal file. Run it again after every `git pull`. It renames a file that is in the way to `<name>.bak-<time>`. The skills that this machine already has stay, see below.
+2. `install.sh --check` changes nothing and reports problems. It names each file and each skill that the installation would rename.
 3. `install.sh --move-history` moves the old session archive, `~/data/agent-audit`, to `~/data/agentic-code/session-history`. Close all agent sessions first.
 4. Codex runs a new or changed hook only after you trust it. Start Codex, open `/hooks`, and trust them. Do this again whenever `codex/hooks.json` changes.
 5. In Claude Code, `/hooks` shows the hooks and `/memory` shows the global instructions.
 6. Claude Code asks if you trust the folder in which it starts, so a new project needs one answer in Claude Code and one in Codex. An agent in a new tab waits there until you answer. For the data folder, Claude Code does not ask: `install.sh` writes `~/data/agentic-code` into `permissions.additionalDirectories` in `~/.claude/settings.json`. `p task` gives Claude Code the project and the worktrees of the task with `--settings`, for this session only, and Claude Code does not ask about them either. One exception: it asks about a repository that has its own skills, commands or subagents in `.claude/`, because they can run commands. Run `claude` once in this repository in `~/repos`, answer yes, and leave with `/exit`; the answer also covers its worktrees. If the `command` in `config.local.toml` has its own `--settings`, `p task` uses `--add-dir`, and Claude Code asks about each folder that you do not trust yet. If the command is a wrapper that adds `--settings` itself, one of the two is ignored.
 
 Do not link `~/.codex/config.toml`: the Codex app rewrites it. Do not replace `~/.claude/skills` itself: the Claude app manages `~/.claude/skills/synced/`.
+
+# Skills that the machine already has
+
+`install.sh` links each skill of this repository separately, into `~/.claude/skills` for Claude Code and into `~/.agents/skills` for Codex. Your own skills there stay as they are, and both agents still find them.
+
+1. If one of your skills has the same folder name as a skill of this repository, such as `page`, `install.sh` moves yours to `~/.claude/skills-backup/page.bak-<time>` or `~/.agents/skills-backup/page.bak-<time>`. To use both, give yours another folder name and another `name` in its `SKILL.md`, and move it back.
+2. Before 2026-12-30, `install.sh` linked all of `~/.agents/skills` and renamed your folder to `~/.agents/skills.bak-<time>`. Codex does not find the skills in that folder. `install.sh` tells you if it exists. Move the skills that you need back to `~/.agents/skills` after you ran the new `install.sh`.
+3. After a new skill is added to this repository, run `install.sh` again for both agents.
 
 # Values for one machine
 
