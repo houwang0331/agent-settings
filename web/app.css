@@ -97,7 +97,7 @@
   #screen { padding: 8px 10px; font-size: 12px; }
   #keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
   #keys button { min-width: 0; padding: 0; font-size: 15px; }
-  #message { min-height: 48px; height: 48px; }
+  #message { min-height: 48px; }
   #comments { max-height: 30dvh; }
 }
 /* The menu of a phone covers the text next to a selection, so the button is above the message field. */

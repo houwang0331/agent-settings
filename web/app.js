@@ -647,5 +647,7 @@ $("to-changes").onclick = () => choose("changes");
 $("back").onclick = () => go("");
 addEventListener("popstate", () => go(idInAddress(), true));
 
+stayAtEnd($("chat"), $("message"));
+stayAtEnd($("screen"), $("message"));
 drawSession();
 listen();

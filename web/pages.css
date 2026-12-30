@@ -57,7 +57,7 @@
   #head { padding: 8px 10px; }
   #undo span { display: none; }
   #chat { gap: 6px; padding: 8px 10px; }
-  #question { min-height: 48px; height: 48px; }
+  #question { min-height: 48px; }
 }
 /* The menu of a phone covers the text next to a selection, so the button is below the page. */
 @media (hover: none) { #about-text { position: static; align-self: flex-start; margin: 8px 10px; box-shadow: none; } }
