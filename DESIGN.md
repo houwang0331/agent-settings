@@ -123,6 +123,7 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 2. The start hook loads `rules.local.md`, because Codex cannot include a second file in `AGENTS.md`. Agents that a session starts itself (subagents) do not get this text.
 3. `~/.claude/settings.json` is a normal file. With a link, Claude Code would write its own changes into this repository. `settings.py` keeps a copy of what it installed in `claude-settings.json` in the data folder. With this copy, it can separate a change on this machine from a change in an update. If both changed the same value, the machine keeps its own value, and `install.sh` says so.
 4. `githooks/pre-push` checks everything that a push sends for the first time, so it also finds a key that a later commit removed. It prints the place and never the data. An error in the check stops the push. `git push --no-verify` skips the check.
+5. `install.sh` links each skill separately. A link to the whole folder would hide the skills that the machine already has. It moves an existing skill only if its folder has the same name, and puts it into `skills-backup` next to the skills folder. Claude Code and Codex load every folder with a `SKILL.md` in the skills folder, also `page.bak-<time>` (tested with Claude Code 2.1.352 and Codex 0.180.0). If the skills folder is the one of this repository, `install.sh` removes only the link to it and never renames anything in it.
 
 ## Limits to know
 

@@ -23,16 +23,56 @@ done
 
 problem() { echo "PROBLEM  $1"; PROBLEMS=$((PROBLEMS + 1)); }
 
-link() { # link <source> <target>
+link() { # link <source> <target> [<folder for the backup, if not the folder of the target>]
+  local backup
+  backup="${3:-$(dirname "$2")}/$(basename "$2").bak-$STAMP"
   if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then return; fi
-  if [ $CHECK = 1 ]; then problem "$2 is not linked to $1"; return; fi
-  mkdir -p "$(dirname "$2")"
   if [ -L "$2" ] || [ -e "$2" ]; then
-    mv "$2" "$2.bak-$STAMP"
-    echo "backup   $2.bak-$STAMP"
+    if [ $CHECK = 1 ]; then problem "$2 is not linked to $1; the installation renames it to ${backup%"$STAMP"}<time>"; return; fi
+    mkdir -p "$(dirname "$backup")"
+    mv "$2" "$backup"
+    echo "backup   $backup"
+  elif [ $CHECK = 1 ]; then
+    problem "$2 is not linked to $1"; return
   fi
+  mkdir -p "$(dirname "$2")"
   ln -s "$1" "$2"
   echo "linked   $2"
+}
+
+skills() { # skills <agent> <folder>: link each skill separately, so that the agent still finds the other skills of this machine
+  local dir="$2" l d
+  if [ "$dir" -ef "$REPO/skills" ]; then # a rename in this folder would change the repository
+    if [ ! -L "$dir" ]; then problem "$dir is the skills folder of this repository, so nothing was changed there"; return; fi
+    if [ $CHECK = 1 ]; then
+      problem "$dir is a link to all of $REPO/skills; the installation replaces it with a folder that has one link for each skill"
+    else
+      rm "$dir" # only the link
+      echo "removed  $dir, the link to all of $REPO/skills"
+    fi
+  elif { [ -L "$dir" ] || [ -e "$dir" ]; } && [ ! -d "$dir" ]; then
+    problem "$dir is not a folder, so $1 has no skills of this repository"
+    return
+  fi
+  if [ ! "$dir" -ef "$REPO/skills" ]; then
+    for l in "$dir"/*; do # links to skills that this repository no longer has
+      if [ -L "$l" ] && [ ! -e "$l" ] && [ "$(dirname "$(readlink "$l")")" = "$REPO/skills" ]; then
+        if [ $CHECK = 1 ]; then problem "$l is a link to a removed skill"; else rm "$l"; echo "removed  $l"; fi
+      fi
+    done
+    for d in "$REPO"/skills/*/; do # both agents would load a backup in $dir as a skill, so it goes next to $dir
+      link "${d%/}" "$dir/$(basename "$d")" "$dir-backup"
+    done
+    for l in "$dir"/*.bak-[0-9]*; do
+      if [ -e "$l" ]; then echo "NOTE     $1 loads the old backup $l as a skill. Move it out of $dir or delete it."; fi
+    done
+  fi
+  for l in "$dir".bak-[0-9]*; do # an older version renamed the whole folder
+    if [ -d "$l" ]; then
+      echo "NOTE     $1 does not find the skills in $l: $(ls "$l" | tr '\n' ' ')"
+      echo "         Move the ones that you need to $dir."
+    fi
+  done
 }
 
 folder() {
@@ -52,15 +92,8 @@ fi
 link "$REPO/global/AGENTS.md" "$HOME/.claude/CLAUDE.md"
 link "$REPO/global/AGENTS.md" "$HOME/.codex/AGENTS.md"
 link "$REPO/codex/hooks.json" "$HOME/.codex/hooks.json"
-link "$REPO/skills" "$HOME/.agents/skills"
-for l in "$HOME"/.claude/skills/*; do # links to skills that this repository no longer has
-  if [ -L "$l" ] && [ ! -e "$l" ] && [ "$(dirname "$(readlink "$l")")" = "$REPO/skills" ]; then
-    if [ $CHECK = 1 ]; then problem "$l is a link to a removed skill"; else rm "$l"; echo "removed  $l"; fi
-  fi
-done
-for d in "$REPO"/skills/*/; do
-  link "${d%/}" "$HOME/.claude/skills/$(basename "$d")"
-done
+skills Codex "$HOME/.agents/skills"
+skills "Claude Code" "$HOME/.claude/skills"
 link "$REPO/bin/p" "$HOME/.local/bin/p"
 link "$REPO/githooks/pre-push" "$REPO/.git/hooks/pre-push"
 folder "$HOME/projects"

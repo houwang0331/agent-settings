@@ -87,6 +87,100 @@ class TestInstall(InstallBase):
         self.change(self.settings, model="other")
         self.assertEqual(self.git("status", "--porcelain"), "")  # the repository no longer changes
 
+    def skill(self, path, name="page"):
+        path.mkdir(parents=True)
+        (path / "SKILL.md").write_text(f"---\nname: {name}\ndescription: mine\n---\n")
+
+    def tree(self):
+        """Every path in the home with its link target or content, without .git and the cache of Python."""
+        return {str(p): os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None
+                for p in self.home.rglob("*") if not {".git", "__pycache__"} & set(p.parts)}
+
+    def test_existing_skills(self):
+        for agent in (".agents", ".claude"):
+            skills = self.home / agent / "skills"
+            self.skill(skills / "page")
+            self.skill(skills / "mine", "mine")
+            (skills / "linked").symlink_to(self.home / "nothing")
+        before = self.tree()
+        out = self.install("--check", ok=False)
+        self.assertTrue(self.tree() == before)  # assertEqual would print every file
+        for agent in (".agents", ".claude"):
+            self.assertIn(f"{agent}/skills-backup/page.bak-<time>", out)
+        self.assertEqual(out.count("the installation renames"), 2)  # not "mine", and not a skill that is only missing
+
+        self.install()
+        names = {p.name for p in (self.repo / "skills").iterdir()}
+        for agent in (".agents", ".claude"):
+            skills = self.home / agent / "skills"
+            self.assertEqual({p.name for p in skills.iterdir()}, names | {"mine", "linked"})
+            for name in names:
+                self.assertEqual(os.readlink(skills / name), str(self.repo / "skills" / name))
+            self.assertIn("name: mine", (skills / "mine/SKILL.md").read_text())
+            self.assertEqual(os.readlink(skills / "linked"), str(self.home / "nothing"))
+            backup, = (self.home / agent / "skills-backup").iterdir()
+            self.assertIn("description: mine", (backup / "SKILL.md").read_text())
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+        before = self.tree()
+        out = self.install()
+        self.assertTrue(self.tree() == before)  # assertEqual would print every file
+        for word in ("linked ", "backup ", "removed ", "NOTE"):
+            self.assertNotIn(word, out)
+        self.assertIn("0 problem(s)", self.install("--check"))
+
+    def test_link_to_all_skills(self):
+        """Before 2026-12-30, ~/.agents/skills was a link to the skills folder of the repository."""
+        skills = self.home / ".agents/skills"
+        repo_skills = {k: v for k, v in self.tree().items() if k.startswith(str(self.repo / "skills"))}
+        for target in (str(self.repo / "skills"), "../repos/agent-settings/skills/"):
+            shutil.rmtree(skills.parent, ignore_errors=True)
+            skills.parent.mkdir()
+            skills.symlink_to(target)
+            self.assertIn("one link for each skill", self.install("--check", ok=False))
+            self.assertTrue(skills.is_symlink())
+            self.assertNotIn("backup ", self.install())
+            self.assertFalse(skills.is_symlink())
+            self.assertEqual(os.readlink(skills / "page"), str(self.repo / "skills/page"))
+            self.assertEqual([p.name for p in skills.parent.iterdir()], ["skills"])
+            self.assertIn("0 problem(s)", self.install("--check"))
+        shutil.rmtree(skills.parent)
+        skills.parent.symlink_to(self.repo)  # here a rename would change the repository, and there is no link to remove
+        for args in ((), ("--check",)):
+            self.assertIn("nothing was changed there", self.install(*args, ok=False))
+        self.assertEqual({k: v for k, v in self.tree().items() if k.startswith(str(self.repo / "skills"))}, repo_skills)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_skills_folder_is_a_link(self):
+        own = self.home / "dotfiles/skills"
+        self.skill(own / "mine", "mine")
+        (self.home / ".agents").mkdir()
+        (self.home / ".agents/skills").symlink_to(own)
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude/skills").symlink_to(self.home / "nothing")
+        out = self.install(ok=False)
+        self.assertIn(".claude/skills is not a folder", out)
+        self.assertEqual(os.readlink(self.home / ".agents/skills"), str(own))
+        self.assertTrue((own / "mine/SKILL.md").exists())
+        self.assertTrue((own / "page/SKILL.md").exists())
+
+    def test_old_backups_and_removed_skills(self):
+        old = self.home / ".agents/skills.bak-20261227-120000"
+        self.skill(old / "mine", "mine")
+        for agent in (".agents", ".claude"):
+            skills = self.home / agent / "skills"
+            self.skill(skills / "page.bak-20261227-120000")
+            (skills / "card").symlink_to(self.repo / "skills/card")
+        self.assertEqual(self.install("--check", ok=False).count("is a link to a removed skill"), 2)
+        for args in ((), ("--check",)):  # it only tells the user, also the second time, and this is no problem
+            out = self.install(*args)
+            self.assertIn(f"Codex does not find the skills in {old}: mine", out)
+            self.assertEqual(out.count("loads the old backup"), 2)
+        self.assertTrue((old / "mine/SKILL.md").exists())
+        for agent in (".agents", ".claude"):
+            self.assertTrue((self.home / agent / "skills/page.bak-20261227-120000/SKILL.md").exists())
+            self.assertFalse((self.home / agent / "skills/card").is_symlink())
+
     def test_other_file_is_kept(self):
         self.settings.parent.mkdir()
         self.settings.write_text('{"company": 1}')
