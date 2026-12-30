@@ -82,7 +82,7 @@ if [ -d "$OLD_HISTORY" ] && [ ! -e "$HISTORY" ]; then
 elif [ -d "$OLD_HISTORY" ]; then
   problem "both $OLD_HISTORY and $HISTORY exist; combine them by hand"
 fi
-folder "$DATA/knowledge"
+folder "$DATA/mem"
 
 [ -e "$HOME/.codex/AGENTS.override.md" ] && problem "~/.codex/AGENTS.override.md exists, so Codex ignores the global rules"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) problem "$HOME/.local/bin is not in PATH, so the shell cannot find p" ;; esac

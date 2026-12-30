@@ -7,18 +7,20 @@ A new session must continue a task without the user explaining it again, in both
 ```text
 ~/repos/agent-settings/          public; source of the system
 ~/projects/<half year>/<project>/   private git repository, no remote; for example 2026H2/anki-make
-  AGENTS.md                      goal, code repositories, project rules (CLAUDE.md links to it)
-  knowledge/                     facts about this project
+  AGENTS.md                      goal, code repositories, decisions and rules for the project (CLAUDE.md links to it)
+  log.md                         decisions and rules that left AGENTS.md; made when the first one leaves
+  mem/                           knowledge and procedures for this project
   tasks/<task>/
-    TASK.md                      goal, then decision (D) and state (S) entries, append-only
-    RULES.md                     rules in the user's words, append-only
-    candidates.md                possible knowledge (K) and procedures (P), with the result of each
+    TASK.md                      goal, Decisions (D), Result (F), Open (O), Careful (C)
+    RULES.md                     rules in the user's words
+    log.md                       lines that left TASK.md and RULES.md, with the reason; no session loads it
     sessions.json                tool, start, end and processed_until of each session
     worktrees.txt                the task's worktrees
-    outputs/                     files worth keeping
+    outputs/                     files worth keeping; not committed
+    mem/                         knowledge (K_<name>.md) and procedures (S_<name>.md)
 ~/projects/cos/                  the CoS: a project and a task in one folder, with the same files as a task
 ~/data/agentic-code/
-  knowledge/                     facts for several projects
+  mem/                           knowledge and procedures for all projects
   session-history/               every session; see session-history/DESIGN.md
   context/                       how full the context of each Claude Code session is, written by the status line
   saving/                        one lock for each task, so that only one background save runs
@@ -34,19 +36,30 @@ Lists show a project for 100 days and a task for 30 days after the last use. The
 
 ## How it works
 
-1. `p task` opens the agent in the task folder. Without a project name, it uses the project that contains the current folder. The start hooks find the task from that folder and load `RULES.md`, `project-rules.md`, the knowledge indexes and `TASK.md`.
+1. `p task` opens the agent in the task folder. Without a project name, it uses the project that contains the current folder. The start hooks find the task from that folder and load `RULES.md`, `project-rules.md`, the titles of the files in the two shared `mem/` folders, and `TASK.md`.
 2. An agent can also use the data folder, the project and the worktrees of its task. In Claude Code, the data folder is in the shared settings, and `p task` passes the others with `--settings`. With `--add-dir`, Claude Code asks about each new folder in each session. No session gets all of `~/repos` or `~/wt`. Claude Code loads skills, commands and subagents in `.claude/` of an extra folder only with `--add-dir`, so `p task` uses it for a folder that has them, and the user trusts that repository once. Codex gets the folders with `--add-dir`.
 3. After each turn, hooks save the session history and record the session in `sessions.json`.
-4. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the entries are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time. A session saves only its own messages. If two agents save the same session, the second one writes nothing.
+4. `task-update` reads the prompts and replies that are newer than each session's `processed_until`. The time moves forward only after the changes are written, so a failure can repeat events but cannot skip them. There is one time per session, because sessions can run at the same time. A session saves only its own messages. If two agents save the same session, the second one writes nothing.
 5. `guard_hook.py` blocks file edits in main clones under `~/repos`, and in worktrees too for a session with `--no-code`. It checks edit tools fully and only common forms of shell commands.
 6. Only a task of the project `agent-settings` may change the repository `agent-settings`, and the same is true for `tool-settings` (`tasklib.OWN_PROJECT`). `worktree.py` creates no worktree for a task of another project, so the agent stops before it does any work. `guard_hook.py` also blocks the edits, in the main clone and in every worktree. Both messages name the correct project. A task that already has a worktree of the repository in its `worktrees.txt` may finish its work there. A session outside every project is not blocked.
+
+## The memory of a task
+
+1. `lib/taskfile.py` is the only code that knows the form of `TASK.md`. An agent sends changes (`add`, `remove`, `change`), and the script makes them. A line that nobody names stays, so a forgotten line is not lost, and parallel sessions do not remove each other's lines. Only lines in Open can change their text.
+2. A line that leaves needs a reason and moves to `log.md`. An ID is never used again. `p ask` searches `log.md`.
+3. `task.py add` and `task.py remove` make one change at once, for a finding during the work. They do not move `processed_until`, so the session still counts as not saved. They refuse decisions, because only `apply` can check who made one.
+4. `apply` refuses a save if a Markdown file in `outputs/` or `mem/` is not named in `TASK.md`, or if a new F line names a Markdown file that does not exist.
+5. A decision leaves only when a new one replaces it. If the new one came through the CoS, the script requires the words of the user and saves them in the line. It does not check that they are real.
+6. The user moves a `K_` or `S_` file by hand or asks an agent. There is no index: the start hook reads the first line of each file. The next save corrects the path in `TASK.md` and commits both folders.
+7. A decision for the whole project goes to "Decisions" in the project's `AGENTS.md`, only after the user agreed. Replaced and removed lines of `AGENTS.md` move to `log.md` of the project.
+8. Before 2026-12-29, `TASK.md` was a list of decisions and states, and `candidates.md` had possible knowledge. The first change of such a task gives it the new form (`taskfile.upgrade()`): the complete old text goes to `log.md`, the valid decisions stay, the newest state becomes O1, and the candidates go to Careful. `task.py convert` does the same and makes better changes at once.
 
 ## Saving without the user
 
 1. The agent of a session saves its state when a piece of work is finished. `p end` and `p replace` ask it to do this first, and do not end a session while something is not saved.
-2. If a session ends without saving, the SessionEnd hook starts `task.py save` in the background. After a crash, the start hook of the next session does this, and tells the agent to run `task.py save <session>` before it acts on the first message. This command waits for the save that runs, and prints the new entries.
-3. The background agent (`lib/background.py`) gets the rules, `TASK.md` and the messages as text, and returns JSON. It has no tools, so text in the messages cannot make it do something. The script checks the answer and writes it. If the first agent in `[background]` fails, for example at its usage limit, the next one works.
-4. A message that the user did not write starts with `[from CoS]` or `[from script]`. Claude Code can put marks around a long message; `tasklib.sender()` knows them. If there is more text around the marks, the user pasted the block, and the message counts as the user's. A decision that comes from such messages is saved as "By CoS", and it can never replace a decision of the user.
+2. If a session ends without saving, the SessionEnd hook starts `task.py save` in the background. After a crash, the start hook of the next session does this, and tells the agent to run `task.py save <session>` before it acts on the first message. This command waits for the save that runs, and prints the new `TASK.md`.
+3. The background agent (`lib/background.py`) gets the rules, `TASK.md`, the messages and the final reports of Claude Code subagents as text, and returns JSON. It can return the text of a new `K_` or `S_` file, and the script writes it only into `mem/` of the task. It has no tools, so text in the messages cannot make it do something. The script checks the answer and writes it. If the first agent in `[background]` fails, for example at its usage limit, the next one works.
+4. A message that the user did not write starts with `[from CoS]` or `[from script]`. Claude Code can put marks around a long message; `tasklib.sender()` knows them. If there is more text around the marks, the user pasted the block, and the message counts as the user's. A decision that comes from such messages is saved as "By CoS", and it replaces another decision only with the words of the user.
 
 ## Managing sessions
 
@@ -108,10 +121,10 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 
 ## Limits to know
 
-1. Claude Code cuts off hook text above about 10,000 characters per hook (tested with 2.1.357). There are therefore two start hooks, each with a limit of 9,500 characters. A longer `TASK.md` is reduced to the goal, valid decisions and newest states.
+1. Claude Code cuts off hook text above about 10,000 characters per hook (tested with 2.1.357). There are therefore two start hooks, each with a limit of 9,500 characters. If `TASK.md` does not fit, the hook tells the agent to read the complete file first.
 2. Codex keeps 2,500 tokens of hook text by default, so `codex/hooks.json` sets `additionalContextLimit`.
 3. Every hook command ends with `|| true`. Python exits with 2 when a script is missing, and both agents treat 2 as "block".
-4. The agent chooses what is important, so `task-update` can leave something out. The session history still has it.
+4. The agent chooses what is important, so `task-update` can leave something out. The session history still has it. If agents do not remove old lines, `TASK.md` grows and has lines that are not true any more.
 5. Herdr can report an open dialog as idle. `p end` also reads the input field, so it does not type into a dialog that starts its lines with `❯` or `›`.
 6. If the CoS sends new work before the user replied to an answer, the dot goes away until the next answer. Both answers are then in the chat. A sentence at the end of the message tells the agent to ask an open question again (`cos.send()`). It is not added to text of the user, to the save command, or to the question of the script about a full context.
 7. If the script replaces a full session before the user replied to its last answer, that answer leaves the list with the old session. The new session tells the state or continues, and its answer gets a dot.
@@ -119,4 +132,5 @@ The page is a thin layer on the terminals of Herdr. The agents run in Herdr as b
 9. The usage limit is found by the words of the message that the agent shows. If a tool changes these words, the work stops, and the user must replace the session.
 10. In Codex, the sandbox blocks the connection to Herdr. A CoS in Codex asks before each `p` command, until the user allows `p` always.
 11. Codex opens a list when a message starts with `$`, and Enter then only chooses from the list. So scripts send Codex a plain sentence and no `$task-update`.
-12. A page can have text that gives orders to the agent that answers questions about it. The worst result is a wrong answer or a wrong change of this page, because this agent cannot write files, and a page cannot send data.
+12. The background agent does not get the reports of Codex subagents. Reports that arrive after the last save, without a new message of the user, do not count as unsaved work.
+13. A page can have text that gives orders to the agent that answers questions about it. The worst result is a wrong answer or a wrong change of this page, because this agent cannot write files, and a page cannot send data.

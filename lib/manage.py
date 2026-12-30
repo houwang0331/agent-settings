@@ -15,6 +15,7 @@ from pathlib import Path
 import background as B
 import herdr as H
 import sessionlib as S
+import taskfile as F
 import tasklib as T
 import weblib as C
 
@@ -24,8 +25,8 @@ TOOLS = {"Claude Code": ("claude", "/task-update", "/exit"),
          # Codex opens a list for "$task-update", and Enter then only chooses from the list.
          "Codex": ("codex", SAVE, "/quit")}
 POLL = float(os.environ.get("AGENTIC_POLL_SECONDS", "2"))
-CONTINUE = ("[from script] Continue this task. TASK.md has its newest state and the next step. If nothing is left to do, or if the next step "
-            "needs a decision of the user, say so and do nothing.")
+CONTINUE = ("[from script] Continue this task. Open in TASK.md has the next steps in order; \"Not tested\" there is a known gap "
+            "and not a step. If nothing is left to do, or if the next step needs a decision of the user, say so and do nothing.")
 SAVE_SECONDS, QUIT_SECONDS = 180, 20
 STOP_SECONDS = float(os.environ.get("AGENTIC_STOP_SECONDS", "5"))  # after Esc
 QUIET_SECONDS = float(os.environ.get("AGENTIC_QUIET_SECONDS", "15"))  # an agent that is idle so long after /task-update does not save
@@ -63,10 +64,13 @@ def project_goal(project: Path) -> str:
 
 
 def task_line(task: Path, room=140) -> str:
-    """The newest state of a task, or its goal"""
+    """What is open in a task, or its goal if it has no saved work"""
     text = T.read(task / "TASK.md")
-    states = [e["line"] for e in T.entries(text) if e["type"] == "S"]
-    line = states[-1].removeprefix("- ") if states else f"Goal: {T.one_line(T.goal_of(text))}"
+    items = [F.text_of(x) for x in F.lines(text, "O") or F.lines(text, "S")[-1:]]  # S: the newest state in the old form
+    if items:
+        line = f"Open ({len(items)}): {'; '.join(items)}"
+    else:
+        line = "Nothing is open" if F.lines(text) else f"Goal: {T.one_line(T.goal_of(text))}"
     return line if len(line) <= room else line[:room - 1] + "…"
 
 
@@ -249,7 +253,7 @@ def finish(s: dict, seconds: float, agreed: bool, stop: bool, close: bool) -> No
                 raise Refused(f"The terminal shows text that is not sent, or an open menu, so the session was not ended: “{left[:200]}”")
         save(s, task)
         # The sandbox of Codex lets the agent write these files, but not commit them.
-        T.commit(T.projects()[s["project"]], [task / n for n in ("TASK.md", "candidates.md", "sessions.json")], f"Update task {task.name}")
+        T.commit(T.projects()[s["project"]], T.saved_files(T.projects()[s["project"]], task), f"Update task {task.name}")
         if s["pane"]:
             H.send(s["pane"], TOOLS[s["agent"]][2])
             if not wait(s, QUIT_SECONDS, lambda x: not x):
@@ -296,5 +300,5 @@ def ask(question: str) -> str:
     for task in T.tasks().values():
         ends = [r.get("end", "")[:10] for r in T.load_sessions(task).values()]
         index.append(f"{task.relative_to(T.PROJECTS)} | {max(ends, default='')} | goal: {T.one_line(T.goal_of(T.read(task / 'TASK.md')))} | {task_line(task, 200)}")
-    rules = T.read(T.REPO / "lib" / "ask.md").format(projects=T.PROJECTS, history=T.HISTORY, knowledge=T.KNOWLEDGE)
-    return B.run(f"{rules}\n# All tasks: folder, last use, goal, newest state\n" + "\n".join(index) + f"\n\n# Question\n{question}\n", read=True)
+    rules = T.read(T.REPO / "lib" / "ask.md").format(projects=T.PROJECTS, history=T.HISTORY, mem=T.MEM)
+    return B.run(f"{rules}\n# All tasks: folder, last use, goal, what is open\n" + "\n".join(index) + f"\n\n# Question\n{question}\n", read=True)

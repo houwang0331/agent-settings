@@ -22,6 +22,7 @@ from pathlib import Path
 
 import herdr as H
 import sessionlib as S
+import taskfile as F
 import tasklib as T
 
 FOLDER = T.DATA / "watch"
@@ -36,6 +37,8 @@ start hook did not run. Then read `~/repos/agent-settings/cos.md`, `RULES.md` an
 
 ## Goal
 Manage the task agents of the user.
+
+## Decisions
 
 ## Rules
 """
@@ -157,10 +160,10 @@ def make_folder() -> Path:
         return folder
     if folder.exists() and any(folder.iterdir()):
         raise SystemExit(f"{folder} exists and is not the folder of the CoS. Give it another name first.")
-    (folder / "outputs").mkdir(parents=True)
+    folder.mkdir(parents=True, exist_ok=True)
     T.git(folder, "init", "-q", "-b", "main")
-    files = {"AGENTS.md": AGENTS_MD, "TASK.md": "# Goal\nManage the task agents of the user.\n\n# Log\n", "RULES.md": "# Rules\n",
-             "candidates.md": "# Candidates\n", "sessions.json": "{}\n", ".gitignore": f"{T.LOCK_FILE}\n.tmp-*\n.DS_Store\n",
+    files = {"AGENTS.md": AGENTS_MD, "TASK.md": F.new("Manage the task agents of the user."), "RULES.md": "# Rules\n",
+             "mem/.gitkeep": "", "sessions.json": "{}\n", ".gitignore": f"{T.LOCK_FILE}\n.tmp-*\n.DS_Store\n",
              "outputs/.gitkeep": ""}
     for name, text in files.items():
         T.write_atomic(folder / name, text)

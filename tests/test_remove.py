@@ -88,7 +88,7 @@ class TestRemove(ManageBase):
     def test_a_late_save_does_not_bring_it_back(self):
         self.removed()
         with open(self.task / "TASK.md", "a") as f:
-            f.write("- S1 | 2026-12-28 10:00 | Saved late\n")
+            f.write("- F1 | 2026-12-28 10:00 | Saved late\n")
         self.hook("hooks/task_hook.py", "SessionEnd", SID, "record")
         self.hook("hooks/page_hook.py", "Stop")
         self.watch()

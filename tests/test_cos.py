@@ -67,7 +67,7 @@ class TestCos(test_manage.ManageBase):
 
     def test_folder_and_start_hook(self):
         self.assertEqual({f.name for f in self.cos.iterdir()} - {".git", ".task.lock"},
-                         {"AGENTS.md", "CLAUDE.md", "TASK.md", "RULES.md", "candidates.md", "sessions.json", ".gitignore", "outputs"})
+                         {"AGENTS.md", "CLAUDE.md", "TASK.md", "RULES.md", "sessions.json", ".gitignore", "outputs", "mem"})
         rules = self.hook("start", "rules", cwd=self.cos, sid=COS)
         self.assertIn("You are the CoS (chief of staff)", rules)
         self.assertNotIn("too long", rules)

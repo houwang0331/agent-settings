@@ -99,11 +99,13 @@ p ask "Why do we keep the audio files?"               # search all decisions, fi
 
 | Claude Code | Codex | What it does |
 |---|---|---|
-| `/task-update` | `$task-update` | Adds new decisions and states to `TASK.md`, and possible knowledge and skills to `candidates.md`. Agents also run it themselves |
-| `/task-rules` | `$task-rules` | Saves a rule for the task, the project, all projects, or only this machine |
-| `/to-knowledge-skill` | `$to-knowledge-skill` | Proposes what to save from `candidates.md` |
+| `/task-update` | `$task-update` | Adds decisions, results, open work and warnings to `TASK.md`, and moves lines that are done to `log.md`. Agents also run it themselves |
+| `/task-rules` | `$task-rules` | Saves or removes a rule for the task, the project, all projects, or only this machine |
+| `/to-knowledge-skill` | `$to-knowledge-skill` | Turns a procedure, a file `S_<name>.md` in a `mem/` folder, into a skill |
 | `/worktree` | `$worktree` | Creates the worktree for a code change |
 | `/page` | `$page` | Writes an HTML page for you to read, from a Markdown file or from a request |
+
+Agents write knowledge into files `K_<name>.md` and procedures into files `S_<name>.md`, in the folder `mem/` of the task. If other tasks can use a file, move it to `mem/` of the project, or to `~/data/agentic-code/mem/` for all projects. New sessions there see its title.
 
 The local web page shows every session that runs in Herdr, with its chat and its terminal. It needs `herdr`; without it, the page shows only saved sessions. After an update from a version without the page, run `python3 ~/repos/agent-settings/session-history/save_sessions.py all --force` once, so that old sessions get their titles. Open the page the first time with `python3 ~/repos/agent-settings/bin/page.py open`, which gives the browser its key.
 
