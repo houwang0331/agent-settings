@@ -2,7 +2,7 @@
 """Start, stop and session end hook for Claude Code and Codex.
 
   task_hook.py start rules --tool <tool>   load the private rules, and in a project the project rules, RULES.md and the
-                                           knowledge indexes
+                                           titles of the files in the shared mem/ folders
   task_hook.py start task --tool <tool>    load TASK.md and report sessions that task-update missed
   task_hook.py record --tool <tool>        record the time of the session in sessions.json
 
@@ -24,12 +24,22 @@ LIMIT = 9500
 
 
 def full_or_pointer(title: str, path: Path, room: int) -> str:
-    text = T.read(path).strip()
+    if path.is_dir():
+        text, action = titles(path), "This list is too long to load here. Read the first line of each file in this folder now"
+    else:
+        text, action = T.read(path).strip(), "This file is too long to load here. Read it completely now, before other work"
     if not text:
         return ""
-    if len(text) > room:
-        return f"## {title}\nThis file is too long to load here. Read it completely now, before other work: {path}\n"
-    return f"## {title} ({path})\n{text}\n"
+    return f"## {title}\n{action}: {path}\n" if len(text) > room else f"## {title} ({path})\n{text}\n"
+
+
+def titles(folder: Path) -> str:
+    """The name and the title, which is the first line, of each file in a mem/ folder. The user can move files there by hand."""
+    out = []
+    for f in sorted(folder.glob("*.md")):
+        first = next((x for x in f.read_text("utf-8", "replace").splitlines() if x.strip()), "")
+        out.append(f"- {f.name}: {first.lstrip('# ').strip()[:200] or '(empty)'}")
+    return "\n".join(out)
 
 
 def rules_text(project: Path | None, task: Path | None) -> str:
@@ -41,8 +51,8 @@ def rules_text(project: Path | None, task: Path | None) -> str:
         sources.append(("Task rules from the user. Always follow them", task / "RULES.md"))
     if project:
         sources += [("Rules for project folders", T.REPO / "project-rules.md"),
-                    ("Project knowledge index", project / "knowledge" / "index.md"),
-                    ("Shared knowledge index", T.KNOWLEDGE / "index.md")]
+                    ("Knowledge (K_) and procedures (S_) of this project", project / "mem"),
+                    ("Knowledge (K_) and procedures (S_) for all projects", T.MEM)]
     for title, path in sources:
         used = sum(len(p) + 1 for p in parts)
         parts.append(full_or_pointer(title, path, LIMIT - used - 1200))
@@ -75,20 +85,24 @@ def task_text(project: Path, task: Path | None, sid: str) -> str:
         save_in_background(task)
         notes.append(f"TASK.md does not have everything from {len(missed)} earlier session(s) yet. A background agent saves it now. "
                      "Before you act on the first message, run this command. It waits until everything is saved, and prints the "
-                     f"new entries: python3 {T.REPO}/bin/task.py save {' '.join(missed)}")
+                     f"new TASK.md: python3 {T.REPO}/bin/task.py save {' '.join(missed)}")
     trees = [x.strip() for x in T.read(task / "worktrees.txt").splitlines() if x.strip()]
     if trees:
         notes.append("Code worktrees of this task: " + ", ".join(trees) +
                      ". Before you work in one, read its AGENTS.md or CLAUDE.md if it has one.")
     head = f"Task context loaded: {project.name}/{task.name}.\n" + "".join(f"\nNOTE: {n}\n" for n in notes)
     if not is_cos:
-        return f"{head}\n{T.compact_task(text, LIMIT - len(head) - 1, task / 'TASK.md')}"
+        return f"{head}\n{task_or_pointer(text, task / 'TASK.md', LIMIT - len(head) - 1)}"
     import manage as M
     overview = M.status()
     if len(overview) > LIMIT // 2:
         overview = overview[:LIMIT // 2] + "\n(The overview is longer. Run: p status)"
     head += f"\n# Overview at {T.local_minute()} (newer: p status)\n{overview}\n"
-    return f"{head}\n{T.compact_task(text, LIMIT - len(head) - 1, task / 'TASK.md')}"
+    return f"{head}\n{task_or_pointer(text, task / 'TASK.md', LIMIT - len(head) - 1)}"
+
+
+def task_or_pointer(text: str, path: Path, room: int) -> str:
+    return text if len(text) <= room else f"TASK.md is too long to load here. Read it completely now, before other work: {path}\n"
 
 
 def save_in_background(task: Path, *sessions: str) -> None:

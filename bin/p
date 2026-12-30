@@ -23,13 +23,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import taskfile as F  # noqa: E402
 import tasklib as T  # noqa: E402
 
 PROJECT_AGENTS = """# {name}
 
 If this session did not start with a "Task context loaded" message, the start hook did not run. Then read
-`~/repos/agent-settings/project-rules.md`, this project's `knowledge/index.md`, and `RULES.md` and `TASK.md` in the
-current task folder. Tell the user that the start hook did not run.
+`~/repos/agent-settings/project-rules.md`, `RULES.md` and `TASK.md` in the current task folder, and the first line of each file in
+`mem/` of this project and in `~/data/agentic-code/mem/`. Tell the user that the start hook did not run.
 
 ## Goal
 (not set)
@@ -38,6 +39,8 @@ current task folder. Tell the user that the start hook did not run.
 (none yet)
 
 ## References
+
+## Decisions
 
 ## Rules
 """
@@ -65,7 +68,7 @@ def new_project(name: str) -> Path:
         (project / "CLAUDE.md").symlink_to("AGENTS.md")  # Claude Code reads CLAUDE.md, Codex reads AGENTS.md
         made.append(project / "CLAUDE.md")
     make(project / ".gitignore", GITIGNORE, made)
-    make(project / "knowledge" / "index.md", "# Knowledge\n", made)
+    make(project / "mem" / ".gitkeep", "", made)
     make(project / "tasks" / ".gitkeep", "", made)
     print(f"{project}: {T.commit(project, made, f'Create project {name}') if made else 'already exists'}")
     return project
@@ -92,9 +95,9 @@ def new_task(project: Path, name: str, goal: str) -> Path:
             print("The task already exists, so --goal is ignored.", file=sys.stderr)
         return task
     made = []
-    make(task / "TASK.md", f"# Goal\n{goal or T.GOAL_UNSET}\n\n# Log\n", made)
+    make(task / "TASK.md", F.new(goal or T.GOAL_UNSET), made)
     make(task / "RULES.md", "# Rules\n", made)
-    make(task / "candidates.md", "# Candidates\n", made)
+    make(task / "mem" / ".gitkeep", "", made)
     make(task / "sessions.json", "{}\n", made)
     make(task / "outputs" / ".gitkeep", "", made)
     print(f"{task}: {T.commit(project, made, f'Create task {name}')}")

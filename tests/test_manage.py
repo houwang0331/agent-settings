@@ -48,7 +48,7 @@ class ManageBase(test_sessions.PageBase):
         (d / "terminals.json").write_text(json.dumps({p: {"claude": [s, "2026-12-01T10:00:00Z"]} for p, s in zip(pairs[::2], pairs[1::2])}))
 
     def answer(self):
-        (self.home / "answer-claude").write_text('{"entries": [{"type": "S", "text": "Zip works."}]}')
+        (self.home / "answer-claude").write_text('{"changes": [{"add": "O", "text": "Zip works."}]}')
 
     def p(self, *args, **k):
         return self.run_script("bin/p", *args, **k)
