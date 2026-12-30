@@ -6,6 +6,7 @@
 <title>Sessions</title>
 <link rel="stylesheet" href="/page.css">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/changes.css">
 </head>
 <body class="app">
 <aside id="side">
@@ -21,13 +22,27 @@
       <button id="back" type="button" aria-label="All sessions">←</button>
       <div><b id="title"></b><small><span id="state"></span><span id="where"></span></small></div>
       <div id="views" role="group" aria-label="View">
-        <button type="button" id="to-chat">Chat</button><button type="button" id="to-terminal">Terminal</button>
+        <button type="button" id="to-chat">Chat</button><button type="button" id="to-terminal">Terminal</button><button type="button" id="to-changes" hidden>Changes</button>
       </div>
     </div>
     <div id="chat" tabindex="0"></div>
     <div id="terminal">
       <pre id="screen" tabindex="0" aria-label="Terminal screen"></pre>
       <div id="keys" role="group" aria-label="Keys"></div>
+    </div>
+    <div id="changes" hidden>
+      <div id="diff-bar">
+        <button type="button" id="diff-tree-button">Files</button>
+        <select id="diff-place" aria-label="Worktree"></select>
+        <div class="choice" role="group" aria-label="Changes to show">
+          <button type="button" id="diff-all">All changes</button><button type="button" id="diff-uncommitted">Uncommitted</button>
+        </div>
+        <div class="choice" role="group" aria-label="Form">
+          <button type="button" id="diff-one">One column</button><button type="button" id="diff-split">Split</button>
+        </div>
+        <small id="diff-about"></small>
+      </div>
+      <div id="diff-body"><nav id="diff-tree" aria-label="Changed files"></nav><div id="diff-files" tabindex="0" aria-label="Changed code"></div></div>
     </div>
     <button type="button" id="comment" hidden>Comment on this text</button>
     <div id="comments" role="group" aria-label="Comments" hidden></div>
@@ -51,6 +66,7 @@
 <script src="/vendor/markdown-it.min.js"></script>
 <script src="/vendor/highlight.min.js"></script>
 <script src="/common.js"></script>
+<script src="/changes.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

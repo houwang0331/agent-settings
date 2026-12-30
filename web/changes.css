@@ -1,0 +1,57 @@
+/* The view "Changes": the bar, the tree of files, and the code. It is only for wide windows. */
+#changes { --add: light-dark(#e3f4e7, #1b3324); --del: light-dark(#fbe7e7, #3d2224); --plus: light-dark(#1f6f3a, #8fce9b); --minus: light-dark(#a32626, #f09a9a);
+  flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#diff-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-bottom: 8px; font-size: 14px; }
+#diff-bar button, #diff-place { padding: 3px 12px; }
+#diff-place { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+#diff-tree-button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+#diff-split.waits { border-style: dashed; }
+#diff-about { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.counts { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+.plus { color: var(--plus); }
+.minus { color: var(--minus); }
+
+#diff-body { flex: 1; min-height: 0; display: flex; gap: 10px; }
+#diff-tree { flex: none; width: 200px; overflow-y: auto; font-size: 13px; }
+#diff-tree summary { padding: 2px 4px; color: var(--muted); cursor: pointer; overflow-wrap: anywhere; }
+#diff-tree details > :not(summary) { margin-left: 10px; }
+#diff-tree button { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; width: 100%; padding: 2px 6px; border: 0; background: none; text-align: left; }
+#diff-tree details > button { width: calc(100% - 10px); }
+#diff-tree button:hover { background: var(--card); }
+#diff-tree button[aria-current] { background: var(--accent-soft); }
+#diff-tree button > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+#diff-tree .new > span:first-child { color: var(--plus); }
+#diff-tree .deleted > span:first-child { color: var(--minus); text-decoration: line-through; }
+
+/* The page itself keeps the text in its place, see keep() in changes.js. A browser scrolls only by whole pixels, so the lines here have
+   whole heights. The space at the end lets the last file go to the top. */
+#diff-files { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: scroll; overflow-anchor: none; }
+#diff-files::after { content: ""; display: block; height: 60dvh; }
+.file { margin-bottom: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.app .file-head { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: 100%; padding: 6px 12px;
+  border: 0; border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; background: var(--card); text-align: left; font-size: 14px; line-height: 22px; }
+.app .file-head:has(+ [hidden]) { border-bottom: 0; border-radius: 10px; }
+.file-head b { font-weight: 600; overflow-wrap: anywhere; }
+.file-head small { color: var(--muted); }
+.arrow { width: 12px; color: var(--muted); }
+.file-note { margin: 0; padding: 10px 14px; font-size: 14px; color: var(--muted); }
+
+.rows { overflow: hidden; border-radius: 0 0 10px 10px; font: 12.5px/19px ui-monospace, Menlo, monospace; tab-size: 4; }
+.row { display: flex; } /* a grid takes about three times as long in Safari */
+.n { flex: none; width: calc(var(--digits, 3) * 1ch + 14px); padding: 0 7px; text-align: right; color: var(--muted); cursor: pointer; -webkit-user-select: none; user-select: none; }
+.n:hover:not(:empty) { color: var(--accent); text-decoration: underline; }
+.c { flex: 1 1 0; min-width: 0; padding: 0 8px 0 20px; text-indent: -14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.c::before { content: " "; display: inline-block; width: 14px; text-indent: 0; color: var(--muted); }
+.c.add::before { content: "+"; color: var(--plus); }
+.c.del::before { content: "−"; color: var(--minus); }
+.c.no-end::after { content: " (no new line at the end of the file)"; color: var(--muted); font-style: italic; }
+.add { background: var(--add); }
+.del { background: var(--del); }
+.none { background: var(--soft); cursor: default; }
+.split .new.n { border-left: 1px solid var(--line); }
+[data-side="old"] .split .c.new, [data-side="new"] .split .c.old { -webkit-user-select: none; user-select: none; }
+.hidden-lines { display: flex; align-items: center; gap: 10px; padding: 3px 14px; background: var(--soft); color: var(--muted); -webkit-user-select: none; user-select: none; }
+.app .hidden-lines button, .app .file-note button { padding: 0 10px; font-size: 12px; line-height: 18px; }
+#diff-files .comment { margin: 6px 10px; font: 14px/21px system-ui, -apple-system, "PingFang SC", sans-serif; }
+#diff-files .comment > span { color: var(--muted); overflow-wrap: anywhere; }
+#diff-files .comment blockquote { grid-column: 1 / -1; display: block; max-height: 96px; overflow: auto; white-space: pre-wrap; font: 12.5px/19px ui-monospace, Menlo, monospace; }

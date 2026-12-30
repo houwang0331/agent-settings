@@ -95,6 +95,7 @@ def code_version() -> str:
     """Changes when the server's code changes, so that a command can replace an old server."""
     h = hashlib.sha256()
     lib = Path(__file__).parent
-    for f in (CODE / "server.py", Path(T.__file__), *(lib / f"{n}.py" for n in ("weblib", "pagelib", "pagechat", "background", "herdr", "sessionlib"))):
+    for f in (CODE / "server.py", Path(T.__file__), *(lib / f"{n}.py" for n in ("weblib", "pagelib", "pagechat", "background", "herdr", "sessionlib",
+                                                                             "difflib_page"))):
         h.update(f.read_bytes())
     return h.hexdigest()[:16]

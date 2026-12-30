@@ -109,6 +109,8 @@ Agents write knowledge into files `K_<name>.md` and procedures into files `S_<na
 
 The local web page shows every session that runs in Herdr, with its chat and its terminal. It needs `herdr`; without it, the page shows only saved sessions. After an update from a version without the page, run `python3 ~/repos/agent-settings/session-history/save_sessions.py all --force` once, so that old sessions get their titles. Open the page the first time with `python3 ~/repos/agent-settings/bin/page.py open`, which gives the browser its key.
 
+"Changes" next to "Chat" and "Terminal" shows the code that the agent changed in the worktree of its task, and follows the agent while it works. It needs a window wider than 860 pixels. Click a line number, or select lines and press "Comment on this text", to write a comment. "Send" sends all comments to the agent in one message. If the task has several worktrees, choose one at the top.
+
 The tab "Pages" shows the HTML pages that agents wrote for you, the newest first, with a search. They are in `~/data/agentic-code/web/pages`. Press "Chat", or select text and press "Chat about this text", to ask a question about the page or to ask for a change. The conversation is not saved. "Undo last change" brings back the version before the last change, and "Delete" in the list removes a page permanently. Older versions listed Markdown files in `pages/index.json`; you can delete this file.
 
 The design is in `DESIGN.md`. Run the tests with:

@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import weblib as C  # noqa: E402
 import background as B  # noqa: E402
+import difflib_page as D  # noqa: E402
 import herdr as H  # noqa: E402
 import pagechat  # noqa: E402
 import pagelib as P  # noqa: E402
@@ -32,9 +33,9 @@ import tasklib as T  # noqa: E402
 PORT = int(os.environ.get("PAGE_PORT", "8377"))
 HOLD = 20  # seconds that a request for changes stays open
 STATIC = {"/": ("app.html", "text/html"), "/pages": ("pages.html", "text/html"),
-          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "pages.js", "vendor/markdown-it.min.js",
-                                                       "vendor/highlight.min.js")},
-          **{f"/{n}": (n, "text/css") for n in ("page.css", "app.css", "pages.css")}}
+          **{f"/{n}": (n, "text/javascript") for n in ("common.js", "app.js", "changes.js", "pages.js",
+                                                       "vendor/markdown-it.min.js", "vendor/highlight.min.js")},
+          **{f"/{n}": (n, "text/css") for n in ("page.css", "app.css", "changes.css", "pages.css")}}
 PAGE_PATH = re.compile(r"/pages/[^/]+|/files|/p-[0-9a-f]{12}")  # one page; the last two are addresses of an older version
 PAGE_RULES = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; "
               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -52,10 +53,11 @@ ACTIONS_LOCK = threading.Lock()
 
 
 def session_list() -> dict:
-    found = S.listing()
+    found, tasks = S.listing(), T.tasks()
+    trees = {k: D.tree_names(tasks[k]) for k in {(s["project"], s["task"]) for s in found["sessions"]} if k in tasks}
     with ACTIONS_LOCK:
         for s in found["sessions"]:
-            action = ACTIONS.get(s["id"], {})
+            action, s["trees"] = ACTIONS.get(s["id"], {}), trees.get((s["project"], s["task"]), [])
             s["action"], s["problem"] = action["what"] if action.get("runs") else "", action.get("error", "")
         # where the session that replaces another one runs
         return with_version({**found, "next": {key: a["pane"] for key, a in ACTIONS.items() if a.get("pane")}})
@@ -159,6 +161,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, *found) if found else self.send(404, {"error": "This image is deleted."})
         elif url.path == "/api/watch":
             self.watch({k: v[0] for k, v in query.items()})
+        elif url.path == "/api/diff/file":
+            self.diff(lambda key, file: D.file_changes(key, file), query, "diff", "file")
+        elif url.path == "/api/diff/lines":
+            self.diff(lambda key, file, first, last: D.unchanged_lines(key, file, int(first), int(last)), query, "diff", "file", "first", "last")
         elif url.path == "/api/agents":
             try:
                 self.send(200, {"agents": S.agents()})
@@ -166,6 +172,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.send(409, {"error": f"The configuration has an error: {e}"})
         else:
             self.send(404, {"error": "Not found"})
+
+    def diff(self, action, query: dict, *names: str):
+        try:
+            self.send(200, action(*(query[n][0] for n in names)))
+        except (KeyError, ValueError):
+            self.send(400, {"error": "Bad request"})
+        except D.Problem as e:
+            self.send(404, {"error": str(e)})
 
     def herdr(self, action):
         try:
@@ -289,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def watch(self, q: dict):
-        """The list, the open chat and the open screen, in one request, because a browser allows few at the same time.
+        """The list, the open chat, the open screen and the changed files, in one request, because a browser allows few at the same time.
 
         Answers with the parts that differ from the versions that the browser has, or with nothing after HOLD seconds.
         """
@@ -298,6 +312,8 @@ class Handler(BaseHTTPRequestHandler):
             parts.append(("chat", lambda: chat(q["chat"]), 2))
         if q.get("pane"):
             parts.append(("screen", lambda: screen(q["pane"]), 1))
+        if q.get("diff"):
+            parts.append(("diff", lambda: with_version(D.changes(q["diff"])), 4))
         try:
             news, n, end = {}, 0, time.time() + HOLD
             while not news and time.time() < end and not self.page_left():
