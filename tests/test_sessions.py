@@ -39,7 +39,7 @@ elif a[1] != "get":
 ASK = "● Bash\n Do you want to proceed?\n ❯ 1. Yes\n   2. No"
 
 
-class TestSessions(PageBase):
+class SessionsBase(PageBase):
     def setUp(self):
         super().setUp()
         self.fake = self.home / "herdr"
@@ -83,6 +83,8 @@ class TestSessions(PageBase):
         self.env = old
         self.assertFalse((self.home / "data/agentic-code/hook-errors.log").exists())
 
+
+class TestSessions(SessionsBase):
     def test_list_and_chat(self):
         self.assertEqual([(s["session"], s["title"], s["project"], s["task"]) for s in self.sessions().values()], [("", "T w1:p1", "demo", "one")])
         self.turn(SID, [(0, "user", "First <b>"), (1, "assistant", "Checking."), (2, "assistant", "Done."), (3, "user", "<task-notification>x"),

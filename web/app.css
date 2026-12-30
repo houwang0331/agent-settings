@@ -18,11 +18,14 @@
 #head b, #head small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #head small { font-size: 13px; color: var(--muted); }
 #back { display: none; padding: 4px 12px; }
-#views { display: flex; }
+#views, .choice { display: flex; flex: none; }
 #views button { padding: 5px 14px; }
-#views button:first-child { border-radius: 8px 0 0 8px; }
-#views button:last-child { border-left: 0; border-radius: 0 8px 8px 0; }
-#views button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+#views button, .choice button { border-radius: 0; }
+:is(#views, .choice) button:not([hidden]) ~ button { border-left: 0; }
+:is(#views, .choice) button:nth-child(1 of :not([hidden])) { border-radius: 8px 0 0 8px; }
+:is(#views, .choice) button:nth-last-child(1 of :not([hidden])) { border-radius: 0 8px 8px 0; }
+.choice button[hidden] + button { border-radius: 8px; }
+:is(#views, .choice) button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 #chat { flex: 1; min-height: 0; overflow-y: auto; }
 #chat > * { max-width: 820px; margin: 0 auto 14px; }

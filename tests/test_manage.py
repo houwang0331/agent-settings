@@ -26,8 +26,8 @@ elif a[1] != "get":
 
 
 class ManageBase(test_sessions.PageBase):
-    agents = test_sessions.TestSessions.agents
-    screen = test_sessions.TestSessions.screen
+    agents = test_sessions.SessionsBase.agents
+    screen = test_sessions.SessionsBase.screen
 
     def setUp(self):
         super().setUp()

@@ -9,7 +9,7 @@ let list = { sessions: [], tasks: [], problem: "", version: "" };
 let chat = null; // {messages, left_out, version} of the open session
 let screen = null; // {screen, version} of the open terminal
 let openId = idInAddress();
-let view = ""; // "chat" or "terminal" if the user chose one, otherwise the page chooses
+let view = ""; // "chat", "terminal" or "changes" if the user chose one, otherwise the page chooses
 let panel = ""; // "start" while the page shows how to start a session
 let replaced = ""; // the session that the user replaces, so that the page opens the new one
 let request = new AbortController();
@@ -24,7 +24,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const COS = "cos"; // the project, the task and the address of the agent that manages all tasks
 const cos = () => list.sessions.find((s) => s.project === COS && s.pane); // the page follows it when its session is replaced
 const open = () => (openId === COS && cos()) || list.sessions.find((s) => s.id === openId || (s.pane && s.pane === openId)); // the ID changes when a new session answers first
-const shownView = (s) => (!s?.pane ? "chat" : !s.session ? "terminal" : view || (s.status === "blocked" ? "terminal" : "chat"));
+function shownView(s) {
+  if (view === "changes" && hasChanges(s)) return "changes";
+  if (!s?.pane) return "chat";
+  if (!s.session) return "terminal";
+  return (view !== "changes" && view) || (s.status === "blocked" ? "terminal" : "chat");
+}
 
 // ---------------------------------------------------------------- the list
 
@@ -98,11 +103,14 @@ function drawSession() {
   $("state").textContent = stateOf(s);
   $("state").className = s.needs && s.needs !== "waits for your reply" ? "waiting" : "";
   $("where").textContent = ` · ${s.project === COS ? "Manages your tasks" : [s.project, s.task].filter(Boolean).join(" / ") || "Other"} · ${s.agent}`;
-  $("views").hidden = !(s.pane && s.session);
-  $("to-chat").setAttribute("aria-pressed", now === "chat");
-  $("to-terminal").setAttribute("aria-pressed", now === "terminal");
-  $("chat").hidden = now !== "chat";
-  $("terminal").hidden = now !== "terminal";
+  $("to-chat").hidden = !s.session;
+  $("to-terminal").hidden = !s.pane;
+  $("to-changes").hidden = !hasChanges(s);
+  $("views").hidden = $("views").querySelectorAll("button:not([hidden])").length < 2;
+  for (const name of ["chat", "terminal", "changes"]) {
+    $(`to-${name}`).setAttribute("aria-pressed", now === name);
+    $(name).hidden = now !== name;
+  }
   $("type").hidden = $("wrap-label").hidden = now !== "terminal";
   $("write").hidden = !s.pane && !s.managed;
   $("message").hidden = $("send").hidden = $("image").hidden = !s.pane;
@@ -110,10 +118,11 @@ function drawSession() {
   $("failed").hidden = !s.problem;
   $("failed").textContent = s.problem;
   if ($("comments").dataset.session !== s.session) drawComments(s);
-  $("comments").hidden = !commentsOf(s).length;
+  $("comments").hidden = now !== "chat" || !commentsOf(s).length; // in "Changes", a comment is under its line
   labelSend(s);
   $("message").placeholder = "Message";
   if (now === "chat") drawChat(s);
+  if (now === "changes") drawChanges(s);
 }
 
 /** A message of the user. An image is a line with its path, because a terminal takes only text. */
@@ -300,6 +309,7 @@ function go(id, keep = false) {
   panel = "";
   chat = screen = null;
   drawnChat = new Map();
+  closeChanges();
   $("message").value = drafts.get(id) || "";
   $("chat").replaceChildren();
   $("screen").textContent = "";
@@ -315,19 +325,21 @@ function choose(name) {
   view = name;
   $("screen").textContent = "";
   screen = null;
+  $("notice").hidden = $("comment").hidden = true; // "Send anyway" would send the comments of the other view
   drawSession();
   request.abort();
 }
 
 // ---------------------------------------------------------------- comments on parts of a response
 
-const commentsKey = (s) => `comments:${s.session}`;
-/** The comments that are not sent: [{quote, text}]. The browser keeps them when the page is closed. */
-const commentsOf = (s) => (s?.pane && s.session && shownView(s) === "chat" ? JSON.parse(localStorage.getItem(commentsKey(s)) || "[]") : []);
+const commentsKey = (s, where) => (where === "changes" ? `changes:${s.project}/${s.task}` : `comments:${s.session}`);
+/** The comments of a view that are not sent: [{quote, text}], or those of changes.js. The browser keeps them when the page is closed. */
+const commentsOf = (s, where = shownView(s)) => (s?.pane && (where === "changes" || (where === "chat" && s.session))
+  ? JSON.parse(localStorage.getItem(commentsKey(s, where)) || "[]") : []);
 
-function saveComments(s, comments) {
-  if (comments.length) localStorage.setItem(commentsKey(s), JSON.stringify(comments));
-  else localStorage.removeItem(commentsKey(s));
+function saveComments(s, comments, where = "chat") {
+  if (comments.length) localStorage.setItem(commentsKey(s, where), JSON.stringify(comments));
+  else localStorage.removeItem(commentsKey(s, where));
 }
 
 function labelSend(s) {
@@ -341,8 +353,8 @@ function drawComments(s) {
     action(all, i);
     saveComments(s, all);
   };
-  const all = commentsOf(s);
-  $("comments").dataset.session = shownView(s) === "chat" ? s.session : ""; // the terminal view shows no comments, so draw them again later
+  const all = shownView(s) === "chat" ? commentsOf(s) : [];
+  $("comments").dataset.session = shownView(s) === "chat" ? s.session : ""; // the other views do not show them here, so draw them again later
   $("comments").replaceChildren(...all.map((c, i) => el("div", { className: "comment" },
     el("blockquote", {}, c.quote),
     el("button", { type: "button", ariaLabel: `Remove comment ${i + 1}`, onclick: () => { change(i, (a) => a.splice(i, 1)); drawComments(s); drawSession(); } }, "Remove"),
@@ -350,15 +362,16 @@ function drawComments(s) {
       oninput: (e) => change(i, (a) => { a[i].text = e.target.value; }) }))));
 }
 
-/** The selected text, if it starts in a response. */
+/** The selected text, if it starts in a response or in changed code. */
 function selectedText() {
   const selection = getSelection();
   const start = selection.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).startContainer : null;
   const s = open();
-  return start && s?.pane && (start.closest ? start : start.parentElement).closest("#chat .card .body") ? selection.toString().trim() : "";
+  return start && s?.pane && (start.closest ? start : start.parentElement).closest("#chat .card .body, #diff-files .c") ? selection.toString().trim() : "";
 }
 
 let quote = "";
+let quoted = null; // where the selected text is
 let hideTimer = 0;
 document.addEventListener("selectionchange", () => {
   clearTimeout(hideTimer);
@@ -368,10 +381,11 @@ document.addEventListener("selectionchange", () => {
     return;
   }
   quote = text;
+  quoted = getSelection().getRangeAt(0).cloneRange();
   const button = $("comment");
   button.hidden = false;
   const box = getSelection().getRangeAt(0).getBoundingClientRect();
-  const area = $("chat").getBoundingClientRect(); // a phone shows the button in a fixed place, so these values are not used there
+  const area = $(shownView(open()) === "changes" ? "diff-files" : "chat").getBoundingClientRect(); // a phone shows the button in a fixed place, so these values are not used there
   button.style.left = `${Math.max(area.left, Math.min(box.left, area.right - button.offsetWidth - 16))}px`;
   button.style.top = `${Math.max(area.top, Math.min(box.bottom + 6, area.bottom - button.offsetHeight - 6))}px`;
 });
@@ -380,6 +394,12 @@ function addComment() {
   const s = open();
   $("comment").hidden = true;
   if (!s || !quote) return;
+  if (shownView(s) === "changes") {
+    const lines = selectedLines(quoted);
+    getSelection().removeAllRanges();
+    if (lines) startComment(lines.f, lines.items, lines.side);
+    return;
+  }
   saveComments(s, [...commentsOf(s), { quote, text: "" }]);
   quote = "";
   getSelection().removeAllRanges();
@@ -390,9 +410,10 @@ function addComment() {
 }
 
 /** One message with every comment under its text, and then the words of the message field. */
-function withComments(comments, text) {
+function withComments(comments, text, s, where) {
   if (!comments.length) return text;
   const short = (q) => (q.length > 700 ? `${q.slice(0, 400)} […] ${q.slice(-250)}` : q).replace(/\n{2,}/g, "\n").replace(/^/gm, "> ");
+  if (where === "changes") return [...changesMessage(comments, s, short), text.trim()].filter(Boolean).join("\n\n");
   const parts = comments.map((c, i) => `${i + 1}. About this text:\n${short(c.quote)}\n${c.text.trim()}`);
   return ["My comments on your response:", ...parts, text.trim()].filter(Boolean).join("\n\n");
 }
@@ -458,9 +479,10 @@ async function act(what, body) {
 /** Sends the message field with the comments and images. An answer that the user chose comes first. */
 async function send(what, force = false, answered = "") {
   const s = open();
+  const where = shownView(s);
   const comments = commentsOf(s);
   const added = images.get(openId) || [];
-  const text = [answered, withComments(comments, $("message").value), added.map((i) => `Image: ${i.path}`).join("\n")].filter((x) => x.trim()).join("\n\n");
+  const text = [answered, withComments(comments, $("message").value, s, where), added.map((i) => `Image: ${i.path}`).join("\n")].filter((x) => x.trim()).join("\n\n");
   $("notice").hidden = true;
   if (uploads) {
     say("Wait until the image is added.", 5000);
@@ -470,7 +492,8 @@ async function send(what, force = false, answered = "") {
   const empty = comments.findIndex((c) => !c.text.trim());
   if (empty >= 0) {
     say("Write something in every comment, or remove the comment.", 5000);
-    $("comments").querySelectorAll("textarea")[empty].focus();
+    if (where === "changes") goToComment(comments[empty].id);
+    else $("comments").querySelectorAll("textarea")[empty].focus();
     return;
   }
   const id = openId;
@@ -486,7 +509,12 @@ async function send(what, force = false, answered = "") {
   }
   images.delete(id);
   drawImages();
-  if (comments.length) saveComments(s, commentsOf(s).slice(comments.length));
+  if (where === "changes") {
+    const ids = comments.map((c) => c.id);
+    saveComments(s, commentsOf(s, where).filter((c) => !ids.includes(c.id)), where);
+    if (shownView(open()) === where) keep(drawAllFiles);
+    say("Sent. The answer comes in \"Chat\".", 5000);
+  } else if (comments.length) saveComments(s, commentsOf(s, where).slice(comments.length));
   if (what === "message") sent.set(s.pane, [...(sent.get(s.pane) || []), { text, at: answer.at }]);
   if (open()?.pane === s.pane) $("message").value = "";
   else drafts.delete(s.id);
@@ -545,6 +573,7 @@ async function listen() {
     const now = shownView(s);
     const q = new URLSearchParams({ list_v: list.version });
     if (s?.session) q.set("chat", s.session), q.set("chat_v", chat?.version || "");
+    if (now === "changes") for (const [k, v] of Object.entries(changesQuery(s))) q.set(k, v);
     if (s?.pane && now === "terminal") q.set("pane", s.pane), q.set("screen_v", screen?.version || "");
     try {
       const r = await api(`/api/watch?${q}`, { signal });
@@ -578,6 +607,10 @@ async function listen() {
       }
       if (news.list || news.chat) drawSession();
       if (news.screen) drawScreen();
+      if (news.diff && shownView(open()) === "changes") {
+        takeChanges(news.diff);
+        drawSession();
+      }
     } catch {
       if (signal.aborted) continue;
       if (!lost) say("The page server is not running. It starts again when an agent finishes a turn.");
@@ -610,6 +643,7 @@ $("wrap").checked = matchMedia("(max-width: 860px)").matches;
 $("wrap").onchange = () => { drawScreen(); $("screen").scrollTop = $("screen").scrollHeight; };
 $("to-chat").onclick = () => choose("chat");
 $("to-terminal").onclick = () => choose("terminal");
+$("to-changes").onclick = () => choose("changes");
 $("back").onclick = () => go("");
 addEventListener("popstate", () => go(idInAddress(), true));
 
