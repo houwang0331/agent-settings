@@ -28,6 +28,21 @@ function say(text, ms = 0) {
   if (ms) sayTimer = setTimeout(() => say(""), ms);
 }
 
+/** Keeps a box at the end of its text when it becomes smaller, for example because the message field becomes larger. */
+function stayAtEnd(box, field) {
+  const atEnd = (height) => box.scrollHeight - box.scrollTop - height < 40;
+  const goToEnd = () => { box.scrollTop = box.scrollHeight; };
+  let height = 0;
+  new ResizeObserver(() => {
+    if (box.clientHeight < height && atEnd(height)) goToEnd();
+    height = box.clientHeight;
+  }).observe(box);
+  // Safari moves the box when a long text replaces selected text, before the observer runs.
+  let wasAtEnd = false;
+  field.addEventListener("beforeinput", () => { wasAtEnd = atEnd(box.clientHeight); });
+  field.addEventListener("input", () => { if (wasAtEnd) goToEnd(); wasAtEnd = false; });
+}
+
 function el(tag, attributes = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attributes)) {

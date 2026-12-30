@@ -281,4 +281,5 @@ $("search").oninput = () => { clearTimeout(typing); typing = setTimeout(refresh,
 $("back").onclick = () => go("");
 addEventListener("popstate", () => { if (location.hash.length < 2) go(nameOf(), true); });
 
+stayAtEnd($("answers"), $("question"));
 listen();

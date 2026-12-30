@@ -69,6 +69,9 @@ button:disabled { cursor: default; opacity: 0.55; }
 label { display: block; margin-bottom: 6px; font-size: 14px; color: var(--muted); }
 textarea, #key { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
 textarea { min-height: 64px; resize: vertical; }
+/* The field for a message has the height of its text, up to a limit. Then it scrolls, so that the chat stays visible. */
+#message, #question { flex: none; max-height: 20dvh; resize: none; field-sizing: content; }
+@media (min-width: 861px) { #message { max-height: 30dvh; } }
 .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; font-size: 14px; color: var(--muted); }
 .foot button { padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
 .empty { padding: 96px 0; text-align: center; color: var(--muted); }
