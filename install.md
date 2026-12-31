@@ -7,14 +7,14 @@ git clone https://github.com/houwang0331/agent-settings.git ~/repos/agent-settin
 ~/repos/agent-settings/install.sh
 ```
 
-1. `install.sh` creates links from the agents' folders to this repository, so an edit here takes effect after `git pull`. It writes `~/.claude/settings.json` as a normal file. Run it again after every `git pull`. It renames a file that is in the way to `<name>.bak-<time>`. The skills that this machine already has stay, see below.
+1. `install.sh` creates links from the agents' folders to this repository, so an edit here takes effect after `git pull`. It writes `~/.claude/settings.json` as a normal file. It adds the status line of Codex to `~/.codex/config.toml` once, and changes no other value there. Run it again after every `git pull`. It renames a file that is in the way to `<name>.bak-<time>`. The skills that this machine already has stay, see below.
 2. `install.sh --check` changes nothing and reports problems. It names each file and each skill that the installation would rename.
 3. `install.sh --move-history` moves the old session archive, `~/data/agent-audit`, to `~/data/agentic-code/session-history`. Close all agent sessions first.
 4. Codex runs a new or changed hook only after you trust it. Start Codex, open `/hooks`, and trust them. Do this again whenever `codex/hooks.json` changes.
 5. In Claude Code, `/hooks` shows the hooks and `/memory` shows the global instructions.
 6. Claude Code asks if you trust the folder in which it starts, so a new project needs one answer in Claude Code and one in Codex. An agent in a new tab waits there until you answer. For the data folder, Claude Code does not ask: `install.sh` writes `~/data/agentic-code` into `permissions.additionalDirectories` in `~/.claude/settings.json`. `p task` gives Claude Code the project and the worktrees of the task with `--settings`, for this session only, and Claude Code does not ask about them either. One exception: it asks about a repository that has its own skills, commands or subagents in `.claude/`, because they can run commands. Run `claude` once in this repository in `~/repos`, answer yes, and leave with `/exit`; the answer also covers its worktrees. If the `command` in `config.local.toml` has its own `--settings`, `p task` uses `--add-dir`, and Claude Code asks about each folder that you do not trust yet. If the command is a wrapper that adds `--settings` itself, one of the two is ignored.
 
-Do not link `~/.codex/config.toml`: the Codex app rewrites it. Do not replace `~/.claude/skills` itself: the Claude app manages `~/.claude/skills/synced/`.
+Do not link `~/.codex/config.toml`: the Codex app rewrites it. To turn the status line of this repository off or on, type `/statusline` in Codex and choose a status line provider. Keep `[mcp_servers.codex-statusline]` in the file, because `install.sh` adds the status line again if this part is missing. Do not replace `~/.claude/skills` itself: the Claude app manages `~/.claude/skills/synced/`.
 
 # Skills that the machine already has
 
