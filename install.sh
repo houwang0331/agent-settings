@@ -1,6 +1,7 @@
 #!/bin/bash
 # Install or update the agent settings on this machine. Safe to run again.
-#   install.sh                  create the links, folders and ~/.claude/settings.json; back up any file that is in the way
+#   install.sh                  create the links, folders and ~/.claude/settings.json, and add the status line to
+#                               ~/.codex/config.toml; back up any file that is in the way
 #   install.sh --check          change nothing, report problems, and exit 1 if there are any
 #   install.sh --move-history   also move ~/data/agent-audit to its new place
 set -euo pipefail
@@ -17,7 +18,7 @@ for a in "$@"; do
   case "$a" in
     --check) CHECK=1 ;;
     --move-history) MOVE=1 ;;
-    *) sed -n '2,5p' "$0"; exit 2 ;;
+    *) sed -n '2,6p' "$0"; exit 2 ;;
   esac
 done
 
@@ -99,8 +100,10 @@ link "$REPO/githooks/pre-push" "$REPO/.git/hooks/pre-push"
 folder "$HOME/projects"
 if [ $CHECK = 1 ]; then
   python3 "$REPO/bin/settings.py" check || PROBLEMS=$((PROBLEMS + 1))
+  python3 "$REPO/bin/codex_statusline.py" check || PROBLEMS=$((PROBLEMS + 1))
 else
   python3 "$REPO/bin/settings.py" install || problem "~/.claude/settings.json was not written"
+  python3 "$REPO/bin/codex_statusline.py" install || problem "Codex does not have the status line"
 fi
 
 if [ -d "$OLD_HISTORY" ] && [ ! -e "$HISTORY" ]; then

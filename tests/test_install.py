@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import tomllib
 import unittest
 
 from test_tasks import REPO, Base
@@ -86,6 +87,29 @@ class TestInstall(InstallBase):
         self.assertTrue((skills / "mine").is_symlink())
         self.change(self.settings, model="other")
         self.assertEqual(self.git("status", "--porcelain"), "")  # the repository no longer changes
+
+    def test_codex_config(self):
+        config = self.home / ".codex/config.toml"
+        config.parent.mkdir()
+        own = '# mine\nmodel = "x"\n\n[tui]  # look\n{}theme = "dark"\n\n[mcp_servers.other]\ncommand = "o"'
+        provider = 'status_line_provider = { server = "codex-statusline", tool = "statusline" }\n'
+        for choice in ("", 'status_line = ["model"]\n'):  # with its own status line, the user keeps it
+            config.write_text(own.format(choice))
+            config.chmod(0o600)
+            self.install("--check", ok=False)
+            self.assertEqual(config.read_text(), own.format(choice))
+            self.install()
+            text = config.read_text()
+            self.assertEqual(text.partition("\n\n[mcp_servers.codex-statusline]")[0], own.format(choice or provider))
+            self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(tomllib.loads(text)["mcp_servers"]["codex-statusline"]["args"][-1],
+                             str(self.repo / "codex/statusline.py"))
+            self.install()
+            self.assertEqual(config.read_text(), text)
+        for text in ("model = ", 'tui.theme = "dark"\n'):  # not valid, and a form in which [tui] cannot be added
+            config.write_text(text)
+            self.assertIn("Add this by hand", self.install(ok=False))
+            self.assertEqual(config.read_text(), text)
 
     def skill(self, path, name="page"):
         path.mkdir(parents=True)
