@@ -18,6 +18,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import codexlib  # noqa: E402
 import tasklib as T  # noqa: E402
 
 LIMIT = 9500
@@ -119,8 +120,9 @@ def main() -> int:
     context = ""
     try:
         payload = json.load(sys.stdin)
-        project, task = T.session_place(payload)
         sid = payload.get("session_id", "")
+        codexlib.own_environment(sid)
+        project, task = T.session_place(payload)
         if task and sid and a.part == "task":
             ended = payload.get("hook_event_name") == "SessionEnd"
             T.touch_session(task, sid, a.tool, ended)

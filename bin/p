@@ -168,6 +168,7 @@ def agent_command(project: Path, task: Path, agent: str | None, message="") -> l
                 else ["-c", f'model_reasoning_effort="{opts["effort"]}"'])
     if agent == "codex":
         cmd += ["--sandbox", "workspace-write"]  # in a new project, Codex refuses to start with --add-dir without this
+        cmd.append("--no-daemon")  # the shared process of Codex does not get the variables of this session, such as AGENTIC_NO_CODE
     folders = [project, T.DATA] if project != task else [T.DATA]
     for line in T.read(task / "worktrees.txt").splitlines():
         if line.strip() and Path(line.strip()).is_dir():
@@ -242,7 +243,7 @@ def open_tab(project: Path, task: Path, a) -> None:
 
 def replace_later(a, s: dict) -> None:
     """An agent replaces its own session: another process does it when the agent is finished with its reply."""
-    env = {k: v for k, v in os.environ.items() if k != "HERDR_PANE_ID"}
+    env = {k: v for k, v in os.environ.items() if k not in ("HERDR_PANE_ID", "CODEX_THREAD_ID")}
     command = [sys.executable, __file__, "replace", s["pane"], "--user-agreed", "--message", signed(a.message)]
     subprocess.Popen(command + (["--agent", a.agent] if a.agent else []), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True, env=env)
@@ -254,6 +255,7 @@ def manage(a) -> None:
     import cos as K
     import herdr as H
     import manage as M
+    import sessionlib as S
     try:
         if a.cmd == "status":
             print(M.status(a.all))
@@ -275,7 +277,7 @@ def manage(a) -> None:
             else:
                 if a.agent and a.agent not in T.agents():
                     raise SystemExit(f"No agent '{a.agent}' in config.toml")
-                if s["pane"] and s["pane"] == os.environ.get("HERDR_PANE_ID"):
+                if s["pane"] and s["pane"] == S.own_pane():
                     replace_later(a, s)
                     return
                 pane = M.replace(s, a.wait, a.agent, signed(a.message), agreed, a.stop)

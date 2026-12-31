@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "lib"), str(ROOT / "bin")]
+import codexlib  # noqa: E402
 import herdr as H  # noqa: E402
 import tasklib as T  # noqa: E402
 
@@ -45,7 +46,9 @@ def main() -> int:
     ap.add_argument("--tool", choices=["claude", "codex"], required=True)
     a = ap.parse_args()
     try:
-        text = message(json.load(sys.stdin), a.tool)
+        payload = json.load(sys.stdin)
+        codexlib.own_environment(payload.get("session_id", ""))
+        text = message(payload, a.tool)
         if text:
             print(json.dumps({"systemMessage": text}, ensure_ascii=False))
     except (Exception, SystemExit):

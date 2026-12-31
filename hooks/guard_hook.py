@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import codexlib  # noqa: E402
 import tasklib as T  # noqa: E402
 
 PATCH_FILE = re.compile(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.M)
@@ -99,6 +100,7 @@ def shell_targets(command: str) -> list[str]:
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
+        codexlib.own_environment(payload.get("session_id", ""))
         tool, inp, cwd = payload.get("tool_name", ""), payload.get("tool_input") or {}, payload.get("cwd", "")
         if tool == "Bash":
             targets = shell_targets(inp.get("command", ""))
