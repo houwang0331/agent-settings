@@ -230,7 +230,7 @@ def save(s: dict, task: Path) -> None:
 
 
 def finish(s: dict, seconds: float, agreed: bool, stop: bool, close: bool) -> None:
-    if s["pane"] and s["pane"] == os.environ.get("HERDR_PANE_ID"):
+    if s["pane"] and s["pane"] == S.own_pane():
         raise Refused("A session cannot end itself. Run this in another terminal.")
     import cos as K
     if s["pane"] and not agreed and K.user_talks(s):

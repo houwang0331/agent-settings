@@ -392,9 +392,21 @@ def stopped(running) -> dict[str, dict]:
     return out
 
 
+def terminal_of(sid: str) -> tuple[str, str]:
+    """(terminal ID, tool) of a session, or ("", "")"""
+    return next(((p, t) for p, r in _load(TERMINALS).items() for t, s in r.items() if s[0] == sid), ("", ""))
+
+
+def own_pane() -> str:
+    """The terminal of the agent that runs this command, or of the user. In the shared process of Codex, HERDR_PANE_ID can be the
+    terminal of another session, but the session ID is always right."""
+    sid = os.environ.get("CODEX_THREAD_ID", "")
+    return (terminal_of(sid)[0] if sid else "") or os.environ.get("HERDR_PANE_ID", "")
+
+
 def works(sid: str) -> bool | None:
     """True if the agent of this session works now, False if not or if it is gone. None if the session has no known terminal."""
-    pane, tool = next(((p, t) for p, r in _load(TERMINALS).items() for t, s in r.items() if s[0] == sid), ("", ""))
+    pane, tool = terminal_of(sid)
     try:
         return any(a["id"] == pane and a["agent"] == tool and a["status"] in ("working", "blocked") for a in H.sessions()) if pane else None
     except H.Problem:
