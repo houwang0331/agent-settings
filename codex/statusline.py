@@ -1,15 +1,17 @@
 """A Codex statusline provider using newline-delimited MCP over stdio."""
 
 import json
+import math
 import sys
+import time
 from pathlib import Path
 
 
 URI = "ui://codex-statusline/footer"
 TOOL = {
     "name": "statusline",
-    "title": "Folder, model and remaining usage",
-    "description": "Show the folder, model, remaining context and usage limits.",
+    "title": "Folder, model and usage",
+    "description": "Show the folder, model, effort, context usage, limit usage and reset times.",
     "inputSchema": {"type": "object", "properties": {}},
     "_meta": {
         "openai/ui": {"entrypoints": [{"type": "statusline", "resourceUri": URI}]}
@@ -21,8 +23,19 @@ def field(text, color):
     return {"type": "text", "props": {"color": color}, "children": [text]}
 
 
-def remaining(used):
-    return f"{max(0, min(100, 100 - used)):.0f}% left"
+def format_usage(used):
+    return f"{max(0, used):.0f}% used"
+
+
+def countdown(seconds):
+    minutes = max(0, math.ceil(seconds / 60))
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"
 
 
 def limits(account):
@@ -33,12 +46,17 @@ def limits(account):
         if len(snapshots) != 1:
             return
         quota = snapshots[0]
-    for key, duration in (("primary_limit", 300), ("secondary_limit", 10080)):
+    now = time.time()
+    for key in ("primary_limit", "secondary_limit"):
         window = quota.get(key) or {}
-        label = {300: "5h", 10080: "7d"}.get(window.get("window_minutes") or duration)
         used = window.get("used_percent")
-        if label and used is not None:
-            yield field(f"{label} {remaining(used)}", "status-limit")
+        if used is None or window.get("window_minutes") not in (None, 300, 10080):
+            continue
+        text = format_usage(used)
+        reset = window.get("resets_at")
+        if reset is not None:
+            text += f" ({countdown(reset - now)})"
+        yield field(text, "status-limit")
 
 
 def render(state):
@@ -50,7 +68,11 @@ def render(state):
         path = Path(cwd)
         children.append(field(path.name or path.anchor or ".", "status-path"))
     model = thread.get("model") or {}
-    children.append(field(model.get("display_name") or model.get("id") or "Codex", "status-model"))
+    name = model.get("display_name") or model.get("id") or "Codex"
+    effort = model.get("reasoning_level")
+    if effort:
+        name += f" {effort}"
+    children.append(field(name, "status-model"))
 
     context = (thread.get("usage") or {}).get("context") or {}
     used = context.get("used_percentage")
@@ -58,7 +80,7 @@ def render(state):
     if used is None and size and context.get("used_tokens") is not None:
         used = 100 * context["used_tokens"] / size
     if used is not None:
-        children.append(field(f"Context {remaining(used)}", "status-usage"))
+        children.append(field(f"Context {format_usage(used)}", "status-usage"))
     children.extend(limits(state.get("account") or {}))
     return {
         "type": "row",
