@@ -160,11 +160,27 @@ function linkTasks(body) {
   return body;
 }
 
+/** Gives the four key words of a report a color, and starts each on a new line. Only a word at the start of a part: after a line break or the end of a sentence. */
+function markReport(body) {
+  for (const word of body.querySelectorAll("p > strong, li > strong")) {
+    const name = word.textContent.match(/^(Changed|Tested|Not tested|You decide)(:?)$/);
+    if (!name || !(name[2] || word.nextSibling?.textContent.startsWith(":")) || word.closest("blockquote")) continue;
+    const before = document.createRange();
+    before.setStart(word.parentElement, 0);
+    before.setEndBefore(word);
+    const text = before.toString();
+    if (text.trim() && word.previousSibling.nodeName !== "BR" && !/(\n|[.!?]["'”’)]*\s)\s*$/.test(text)) continue;
+    word.className = name[1] === "You decide" ? "part decide" : "part";
+    if (text.trim()) word.before(el("span", { className: "gap" }));
+  }
+  return body;
+}
+
 function response(m) {
   const copyAll = el("button", { type: "button", onclick: () => copy(m.text, copyAll) }, "Copy");
   return el("article", { className: "card" }, el("p", { className: "meta" }, el("span", {}, time(m.ts)), copyAll),
     m.earlier.length ? el("details", {}, el("summary", {}, `${m.earlier.length} earlier message${m.earlier.length === 1 ? "" : "s"} of this turn`),
-      ...m.earlier.map((t) => markdown(t).body)) : "", linkTasks(markdown(m.text).body));
+      ...m.earlier.map((t) => markReport(markdown(t).body))) : "", linkTasks(markReport(markdown(m.text).body)));
 }
 
 /** Gives the box these children, and leaves the ones that it has in their place. Moving one would remove the user's text selection. */

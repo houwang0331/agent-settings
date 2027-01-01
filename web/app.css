@@ -38,6 +38,11 @@
 #chat .meta button { margin-left: auto; padding: 2px 10px; }
 #chat details { margin-bottom: 10px; font-size: 14px; color: var(--muted); }
 #chat details .body { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line); }
+/* The key words of a report, such as "Changed:". The user must find "You decide" first. */
+#chat .part { color: light-dark(#1d5ea8, #86b8f2); }
+#chat .decide { color: light-dark(#b3261e, #ff8f88); }
+#chat .gap { display: block; height: 12px; }
+#chat li + li:has(> .part, > p > .part) { margin-top: 12px; }
 .answers { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
 .answers button { display: flex; gap: 8px; padding: 9px 14px; border-color: var(--accent); color: var(--accent); text-align: left; }
 .answers button:hover { background: var(--accent-soft); }
