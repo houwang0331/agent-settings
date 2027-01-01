@@ -15,7 +15,6 @@ let replaced = ""; // the session that the user replaces, so that the page opens
 let request = new AbortController();
 let drawnChat = new Map(); // message -> its element, so that an open part or a selection stays when a message is added
 const drafts = new Map(); // the words typed for each session
-const sent = new Map(); // messages that are sent, but not in the history yet, for each session
 
 const images = new Map(); // images that are not sent yet, for each session: [{path, address}]
 let uploads = 0; // images on their way to the server
@@ -226,18 +225,15 @@ function drawChat(s) {
   drawnChat = new Map();
   for (const m of chat.messages) {
     const key = `${m.role} ${m.ts} ${m.text.length}`;
-    drawnChat.set(key, old.get(key) || (m.role !== "user" ? response(m) : m.by === "COS" || m.by === "SCRIPT" ? fromOther(m) : bubble(m.text)));
+    drawnChat.set(key, old.get(key) || (m.role !== "user" ? response(m) : m.by === "COS" || m.by === "SCRIPT" ? fromOther(m) : bubble(m.text, m.waiting ? "Sent" : "")));
   }
   const last = chat.messages.at(-1);
-  const waiting = (sent.get(s.pane) || []).filter((m) => !last || Date.parse(m.at) > Date.parse(last.ts));
-  sent.set(s.pane, waiting);
   const parts = [chat.left_out ? el("p", { className: "note" }, `${chat.left_out} older messages are not shown.`) : "", ...drawnChat.values(),
-    ...waiting.map((m) => m.bubble ||= bubble(m.text, "Sent")),
     ended(s),
     s.status === "working" ? el("p", { className: "note" }, "The agent is working") : "",
     s.status === "blocked" ? el("p", { className: "note waiting" }, "The agent waits for you. Open the terminal view to answer.") : ""];
   const changed = [...drawnChat.keys()].at(-1) !== [...old.keys()].at(-1);
-  const yourTurn = s.pane && last?.role === "agent" && !waiting.length && !["working", "blocked", "ended"].includes(s.status);
+  const yourTurn = s.pane && last?.role === "agent" && !["working", "blocked", "ended"].includes(s.status);
   drawAnswers(yourTurn ? answersOf([...drawnChat.values()].at(-1)) : null);
   update(box, parts.filter(Boolean));
   if (first || (changed && atEnd)) { // show a new response from its start
@@ -497,7 +493,7 @@ async function send(what, force = false, answered = "") {
     return;
   }
   const id = openId;
-  const answer = await act(what, { text, force });
+  const answer = await act(what, { text, force, session: s.session });
   if (!answer) return;
   if (answer.unfinished) {
     if (open() !== s && open()?.pane !== s.pane) return;
@@ -515,7 +511,8 @@ async function send(what, force = false, answered = "") {
     if (shownView(open()) === where) keep(drawAllFiles);
     say("Sent. The answer comes in \"Chat\".", 5000);
   } else if (comments.length) saveComments(s, commentsOf(s, where).slice(comments.length));
-  if (what === "message") sent.set(s.pane, [...(sent.get(s.pane) || []), { text, at: answer.at }]);
+  // The server sends it to every device in a moment. Show it here at once, so that nobody presses an answer twice.
+  if (what === "message" && open()?.session === s.session) chat?.messages.push({ role: "user", text, ts: answer.at, by: "USER", waiting: true });
   if (open()?.pane === s.pane) $("message").value = "";
   else drafts.delete(s.id);
   delete $("comments").dataset.session;
@@ -646,6 +643,7 @@ $("to-terminal").onclick = () => choose("terminal");
 $("to-changes").onclick = () => choose("changes");
 $("back").onclick = () => go("");
 addEventListener("popstate", () => go(idInAddress(), true));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) request.abort(); }); // a phone stops the page in the background, so ask again
 
 stayAtEnd($("chat"), $("message"));
 stayAtEnd($("screen"), $("message"));

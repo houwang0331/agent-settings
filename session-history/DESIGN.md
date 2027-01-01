@@ -16,13 +16,14 @@ Claude deletes its own logs after about 30 days. Codex keeps its logs until you 
 Each line is one event:
 
 ```json
-{"v":3, "tool":"claude|codex", "session_id":"", "ts":"", "kind":"prompt|reply|thinking|tool_call|tool_result|tokens|meta|unknown", "call_id":"", "name":"", "input":{}, "output":"", "is_error":false, "model":"", "cwd":""}
+{"v":4, "tool":"claude|codex", "session_id":"", "ts":"", "kind":"prompt|reply|thinking|tool_call|tool_result|tokens|meta|unknown", "call_id":"", "name":"", "input":{}, "output":"", "is_error":false, "model":"", "cwd":""}
 ```
 
 - Shell commands are always stored in `input.command`.
 - Record types the script doesn't recognize become `kind: "unknown"`, with the original record attached.
 - Events of a subagent also have `"subagent": true`. The title of a session is a `meta` event with `input.title`.
 - The summary that Claude Code adds after a compact is a `meta` event with `input.summary`, because the user did not write it.
+- A message that the user sends while Claude Code works is an `attachment` record with the type `queued_command` and the origin `human`. It is a `prompt`, with the time when the user sent it.
 - Claude Code runs the Stop hook before it writes the last response to its log. The script then takes that response from the hook payload.
 - `v` goes up whenever the format changes.
 

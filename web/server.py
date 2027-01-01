@@ -216,14 +216,16 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         def action():
-            left = ""
+            left, at = "", T.now()  # the time before the sending, because the agent can log the message before this function continues
             if what == "keys":
                 S.press(pane, value, str(body.get("screen", "")))
             elif what == "type":
                 H.type_text(pane, value)
             else:
                 left = S.send(pane, value, body.get("force") is True)
-            self.send(200, {"unfinished": left, "at": T.now()})
+                if not left and S.SESSION_ID.match(str(body.get("session", ""))):
+                    S.remember(body["session"], value, at)
+            self.send(200, {"unfinished": left, "at": at})
         self.herdr(action)
 
     def start_session(self):
