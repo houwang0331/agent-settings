@@ -279,6 +279,7 @@ async function listen() {
 let typing = 0;
 $("search").oninput = () => { clearTimeout(typing); typing = setTimeout(refresh, 200); };
 $("back").onclick = () => go("");
+document.addEventListener("visibilitychange", () => { if (!document.hidden) polling.abort(); }); // as in app.js
 addEventListener("popstate", () => { if (location.hash.length < 2) go(nameOf(), true); });
 
 stayAtEnd($("answers"), $("question"));

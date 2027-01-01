@@ -98,6 +98,32 @@ class TestSessions(SessionsBase):
                          [("user", "First <b>"), ("agent", "Done."), ("agent", "Also this."), ("user", "/config")])
         self.assertEqual(chat[1]["earlier"], ["Checking."])
 
+    def test_message_on_another_device(self):
+        """A device that did not send the message sees it once: before the agent has it in its log, after that, and when the turn is saved."""
+        self.turn(SID, [(0, "user", "Hi"), (1, "assistant", "1. Yes\n2. Chat about it")])
+        self.agents(("w1:p1", "claude", "working"))
+        log = self.home / ".claude/projects/x" / f"{SID}.jsonl"
+
+        def write(**record):
+            with open(log, "a") as f:
+                f.write(json.dumps({"uuid": record["timestamp"], "cwd": str(self.task), **record}) + "\n")
+
+        def shown():
+            return [m["text"] for m in self.watch(chat=SID)["chat"]["messages"] if m["role"] == "user"]
+        answer = "1. Yes\n\nMy comments on your response:\n\n1. About this text:\n> Yes\nwhy?\n\nImage: /a/images/20261231-100000-abcdef.png"
+        at = self.post("w1:p1", "message", text=answer, session=SID)[1]["at"]
+        self.assertEqual(shown(), ["Hi", answer])
+        write(type="user", timestamp=at, message={"content": answer})
+        self.assertEqual(shown(), ["Hi", answer])
+        at = self.post("w1:p1", "message", text="Wait", session=SID)[1]["at"]  # the agent works, so it reads this message later
+        self.assertEqual(shown(), ["Hi", answer, "Wait"])
+        write(type="attachment", timestamp=at, attachment={"type": "queued_command", "commandMode": "prompt", "prompt": "Wait", "origin": {"kind": "human"}})
+        self.assertEqual(shown(), ["Hi", answer, "Wait"])
+        self.turn(SID, [])
+        self.assertEqual(shown(), ["Hi", answer, "Wait"])
+        log.unlink()  # the saved history alone also has all messages
+        self.assertEqual(shown(), ["Hi", answer, "Wait"])
+
     def test_pasted_text(self):
         self.turn(SID, [(0, "user", '\n<pasted_content id="a8a5">\nMy comments:\n\n> a\nb\n</pasted_content id="a8a5">\n'), (1, "assistant", "OK")])
         self.assertEqual(self.watch(chat=SID)["chat"]["messages"][0]["text"], "My comments:\n\n> a\nb")

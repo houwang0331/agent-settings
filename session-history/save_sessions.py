@@ -23,7 +23,8 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-FORMAT_VERSION = 3  # 2: "subagent" on events of a subagent, and the title of a session in "input". 3: a compact summary is "meta"
+FORMAT_VERSION = 4  # 2: "subagent" on events of a subagent, and the title of a session in "input". 3: a compact summary is "meta".
+# 4: a message that the user sends while Claude Code works is a "prompt"
 HOME = Path.home()
 DEFAULT_ROOT = Path(os.environ.get("SESSION_HISTORY_ROOT", HOME / "data" / "agentic-code" / "session-history"))
 CLAUDE_DIR = HOME / ".claude" / "projects"
@@ -149,6 +150,11 @@ CLAUDE_META_TYPES = {
 }
 
 
+def _sent_during_turn(a) -> bool:
+    """A message that the user sent while the agent worked. Claude Code logs it when the agent reads it, and not as a "user" record."""
+    return isinstance(a, dict) and a.get("type") == "queued_command" and a.get("commandMode") == "prompt" and (a.get("origin") or {}).get("kind") == "human"
+
+
 def normalize_claude(em: Emitter, text: str, seen: set) -> None:
     for r in _iter_jsonl(text):
         if "__unparseable__" in r:
@@ -215,6 +221,9 @@ def normalize_claude(em: Emitter, text: str, seen: set) -> None:
             if usage and (mid, "usage") not in seen:
                 seen.add((mid, "usage"))
                 em.emit("tokens", call_id=mid or "", input=usage)
+
+        elif t == "attachment" and _sent_during_turn(r.get("attachment")):
+            em.emit("prompt", input={"text": _text_of(r["attachment"].get("prompt"))})
 
         elif t in CLAUDE_META_TYPES:
             title = r.get("customTitle") or r.get("aiTitle")

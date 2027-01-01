@@ -1,6 +1,7 @@
 """Agent sessions for the page: which session runs in which terminal, its messages, and what the user has read.
 
-The messages come from the session history, which the Stop hook saves after each turn. Nothing is stored twice.
+The messages come from the session history, which the Stop hook saves after each turn. Messages to the agent that are newer come from the
+agent's own log. Nothing is stored twice.
 
 <data>/web/
   terminals.json   terminal ID -> {tool: [session ID, time of the first link]}, written by the hooks of the agents
@@ -37,7 +38,9 @@ TAIL = 1_500_000  # bytes at the end of an agent's own log that are enough for i
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 LIMIT_TEXT = re.compile(r"hit your [^\n]{0,30}limit|usage limit", re.I)
 START_SECONDS = 60  # an agent that did not start its work after this time needs the user
+SENT_SECONDS = 10  # an agent that does not work has a message in its log after this time, or never, for example a command
 _cache: dict[Path, tuple] = {}
+_sent: dict[str, list[dict]] = {}  # session ID -> messages that the page sent and that are perhaps not in the agent's own log yet
 _lock = threading.Lock()
 
 
@@ -204,13 +207,44 @@ def recent() -> dict[str, tuple[str, Path]]:
     return out
 
 
+def remember(sid: str, text: str, at: str) -> None:
+    """The page sent this message at this time. `chat` shows it until the log of the agent has it."""
+    with _lock:
+        _sent.setdefault(sid, []).append({"role": "user", "text": text, "ts": at, "by": T.sender(text), "waiting": True})
+
+
+def not_logged(sid: str, logged: list[dict]) -> list[dict]:
+    """The messages from the page that the agent's own log does not have. Codex logs a message only when it reads it, which can take long.
+
+    A logged message can have more text: words that were already in the input field of the terminal.
+    """
+    with _lock:
+        sent = list(_sent.get(sid, []))
+    plain, logged, out = (lambda text: "".join(text.split())), list(logged), []
+    for s in sent:
+        found = next((m for m in logged if T.ts_key(m["ts"]) >= T.ts_key(s["ts"]) and plain(s["text"]) in plain(m["text"])), None)
+        logged.remove(found) if found else out.append(s)
+    if out and time.time() - T.ts_key(out[-1]["ts"]) > SENT_SECONDS and not works(sid):
+        out = []
+    if sent and not out:
+        with _lock:
+            if _sent.get(sid) == sent:  # no new message in the meantime
+                del _sent[sid]
+    return out
+
+
 def chat(sid: str) -> dict | None:
-    """None if the session has no saved messages yet."""
+    """The saved messages, and the newer ones to the agent. None if the session has no saved messages yet."""
     found = recent().get(sid) if SESSION_ID.match(sid) else None
     if not found:
         return None
-    messages = history(found[1])["messages"]
-    return {"messages": messages[-MESSAGES:], "left_out": max(0, len(messages) - MESSAGES)}
+    saved = history(found[1])["messages"]
+    logged = [m for m in messages({"agent": AGENTS.get(found[0], ""), "session": sid}) if m["role"] == "user"]
+    times = {m["ts"] for m in saved if m["role"] == "user"}  # a message has the same time in the log and in the history
+    new, waiting = ([{**m, "text": save_sessions.redact(m["text"])} for m in part]  # the history has no secrets either
+                    for part in ([m for m in logged if m["ts"] not in times], not_logged(sid, logged)))
+    shown = sorted([*saved, *new], key=lambda m: T.ts_key(m["ts"])) + waiting
+    return {"messages": shown[-MESSAGES:], "left_out": max(0, len(shown) - MESSAGES)}
 
 
 # --------------------------------------------------------------------------- what the user has read
